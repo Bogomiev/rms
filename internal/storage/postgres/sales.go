@@ -8,9 +8,12 @@ import (
 	"time"
 
 	"rms/internal/domain/models"
+
+	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
-// SaveSales replaces matching records while retaining data outside the response.
+// SaveSales replaces all items for each order and receipt represented in the response.
 func (s *Storage) SaveSales(ctx context.Context, sales models.Sales) error {
 	deliveryDates := make([]string, len(sales.Orders))
 	for i := range sales.Orders {
@@ -35,7 +38,19 @@ func (s *Storage) SaveSales(ctx context.Context, sales models.Sales) error {
 		}); err != nil {
 		return fmt.Errorf("save ecom_orders: %w", err)
 	}
-	if err := saveSalesRows(ctx, tx, "ecom_order_items", `target.order_id IS NOT DISTINCT FROM incoming.order_id AND target.line IS NOT DISTINCT FROM incoming.line`,
+	orderIDs := make([]uuid.UUID, 0, len(sales.Orders)+len(sales.OrderItems))
+	for _, order := range sales.Orders {
+		orderIDs = append(orderIDs, order.ID)
+	}
+	for _, item := range sales.OrderItems {
+		orderIDs = append(orderIDs, item.OrderID)
+	}
+	if len(orderIDs) > 0 {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM ecom_order_items WHERE order_id = ANY($1::uuid[])", pq.Array(orderIDs)); err != nil {
+			return fmt.Errorf("clear ecom_order_items: %w", err)
+		}
+	}
+	if err := copySnapshotRows(ctx, tx, "ecom_order_items",
 		[]string{"order_id", "product_id", "store_id", "quantity", "price", "amount", "canceled", "line"}, len(sales.OrderItems), func(i int) []any {
 			row := sales.OrderItems[i]
 			return []any{row.OrderID, row.ProductID, row.StoreID, row.Quantity.String(), row.Price.String(), row.Amount.String(), row.Canceled, row.Line}
@@ -49,7 +64,19 @@ func (s *Storage) SaveSales(ctx context.Context, sales models.Sales) error {
 		}); err != nil {
 		return fmt.Errorf("save receipts: %w", err)
 	}
-	if err := saveSalesRows(ctx, tx, "receipt_items", `target.receipt_id IS NOT DISTINCT FROM incoming.receipt_id AND target.line IS NOT DISTINCT FROM incoming.line`,
+	receiptIDs := make([]uuid.UUID, 0, len(sales.Receipts)+len(sales.ReceiptItems))
+	for _, receipt := range sales.Receipts {
+		receiptIDs = append(receiptIDs, receipt.ID)
+	}
+	for _, item := range sales.ReceiptItems {
+		receiptIDs = append(receiptIDs, item.ReceiptID)
+	}
+	if len(receiptIDs) > 0 {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM receipt_items WHERE receipt_id = ANY($1::uuid[])", pq.Array(receiptIDs)); err != nil {
+			return fmt.Errorf("clear receipt_items: %w", err)
+		}
+	}
+	if err := copySnapshotRows(ctx, tx, "receipt_items",
 		[]string{"receipt_id", "product_id", "store_id", "quantity", "price", "amount", "line"}, len(sales.ReceiptItems), func(i int) []any {
 			row := sales.ReceiptItems[i]
 			return []any{row.ReceiptID, row.ProductID, row.StoreID, row.Quantity.String(), row.Price.String(), row.Amount.String(), row.Line}
