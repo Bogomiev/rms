@@ -1,0 +1,117 @@
+package postgres
+
+import (
+	"context"
+	"database/sql"
+	"strings"
+	"unicode/utf8"
+
+	"rms/internal/domain/models"
+)
+
+const equipmentTypeColumns = "id,name,class,temp_set::float8,temp_lo::float8,temp_hi::float8,alarm_lo::float8,alarm_hi::float8,alarm_delay,code,color,frames,hint"
+
+func (s *Storage) EquipmentTypes(ctx context.Context) ([]models.EquipmentType, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+equipmentTypeColumns+" FROM equipment_types ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []models.EquipmentType{}
+	for rows.Next() {
+		var v models.EquipmentType
+		var set, lo, hi sql.NullFloat64
+		var delay sql.NullInt64
+		var alarmLo, alarmHi *float64
+		if err = rows.Scan(&v.ID, &v.Name, &v.Class, &set, &lo, &hi, &alarmLo, &alarmHi, &delay, &v.Code, &v.Color, &v.Frames, &v.Hint); err != nil {
+			return nil, err
+		}
+		if set.Valid {
+			v.Mode = &models.TemperatureMode{Set: set.Float64, Lo: lo.Float64, Hi: hi.Float64, AlarmLo: alarmLo, AlarmHi: alarmHi, Delay: int(delay.Int64)}
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// modeValues spreads a temperature mode into the columns temp_set…alarm_delay; no mode is all NULL.
+func modeValues(m *models.TemperatureMode) []any {
+	if m == nil {
+		return []any{nil, nil, nil, nil, nil, nil}
+	}
+	return []any{m.Set, m.Lo, m.Hi, m.AlarmLo, m.AlarmHi, m.Delay}
+}
+// StandardModelName is the name of the standard model of a type: «Холодильный шкаф — стандартный»,
+// «Витрина холодильная — стандартная» (by the ending of the first word).
+func StandardModelName(typeName string) string {
+	first, _, _ := strings.Cut(typeName, " ")
+	last, _ := utf8.DecodeLastRuneInString(first)
+	if last == 'а' || last == 'я' {
+		return typeName + " — стандартная"
+	}
+	return typeName + " — стандартный"
+}
+
+// AddEquipmentType adds a type with its standard model.
+func (s *Storage) AddEquipmentType(ctx context.Context, in models.EquipmentTypeInput) (int64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	var id int64
+	args := append([]any{in.Name, in.Class}, modeValues(in.Mode)...)
+	args = append(args, in.Code, in.Color, in.Frames, in.Hint)
+	if err = tx.QueryRowContext(ctx, `INSERT INTO equipment_types(name,class,temp_set,temp_lo,temp_hi,alarm_lo,alarm_hi,alarm_delay,code,color,frames,hint)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`, args...).Scan(&id); err != nil {
+		return 0, personnelError(err)
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO equipment_models(type_id,name,standard) VALUES($1,$2,true)", id, StandardModelName(in.Name)); err != nil {
+		return 0, personnelError(err)
+	}
+	return id, tx.Commit()
+}
+
+// SaveEquipmentType saves a type and renames its standard model; a type without cooling leaves its models
+// without a passport range and an own mode.
+func (s *Storage) SaveEquipmentType(ctx context.Context, id int64, in models.EquipmentTypeInput) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	args := append([]any{id, in.Name, in.Class}, modeValues(in.Mode)...)
+	args = append(args, in.Code, in.Color, in.Frames, in.Hint)
+	if err = affected(tx.ExecContext(ctx, `UPDATE equipment_types SET name=$2,class=$3,temp_set=$4,temp_lo=$5,temp_hi=$6,alarm_lo=$7,alarm_hi=$8,
+ alarm_delay=$9,code=$10,color=$11,frames=$12,hint=$13 WHERE id=$1`, args...)); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE equipment_models SET name=$2 WHERE type_id=$1 AND standard AND name<>$2", id, StandardModelName(in.Name)); err != nil {
+		return personnelError(err)
+	}
+	if in.Class == "none" {
+		if _, err = tx.ExecContext(ctx, `UPDATE equipment_models SET pass_lo=NULL,pass_hi=NULL,temp_set=NULL,temp_lo=NULL,temp_hi=NULL,alarm_lo=NULL,alarm_hi=NULL,alarm_delay=NULL
+ WHERE type_id=$1 AND (pass_lo IS NOT NULL OR temp_set IS NOT NULL)`, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// DeleteEquipmentType deletes a type with its standard model; a type with other models is a conflict. Storage
+// groups with it as the default type are left without one.
+func (s *Storage) DeleteEquipmentType(ctx context.Context, id int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, "DELETE FROM equipment_models WHERE type_id=$1 AND standard", id); err != nil {
+		// The standard model is in use by units of equipment in the stores: a conflict.
+		return personnelError(err)
+	}
+	if err = affected(tx.ExecContext(ctx, "DELETE FROM equipment_types WHERE id=$1", id)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

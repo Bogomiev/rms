@@ -11,6 +11,8 @@ import (
 	"rms/internal/config"
 	"rms/internal/scheduler"
 	"rms/internal/services/auth"
+	"rms/internal/services/equipmenttype"
+	"rms/internal/services/markdown"
 	"rms/internal/services/files"
 	"rms/internal/services/marketplace"
 	"rms/internal/services/messagequeue"
@@ -23,7 +25,9 @@ import (
 	"rms/internal/services/role"
 	"rms/internal/services/stock"
 	"rms/internal/services/stopper"
+	"rms/internal/services/storagegroup"
 	"rms/internal/services/store"
+	"rms/internal/services/storeequipment"
 	"rms/internal/services/task"
 	"rms/internal/services/user"
 	"rms/internal/storage/postgres"
@@ -53,6 +57,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, errors.Join(err, db.Stop())
 	}
 	fileService := files.New(db, objects)
+	// Photos of markdowns live in the same S3 storage; it can also read them back (nil when no storage is configured).
+	photos, _ := objects.(markdown.Objects)
+	markdowns := markdown.New(db, photos, cfg.Scheduler.Timezone)
 	tokens := token.NewJWTMaker(cfg.SigningKey)
 	authService := auth.New(auth.Config{
 		TokenTTL: cfg.TokenTTL, RefreshTokenTTL: cfg.RefreshTokenTTL, MaxLoginAttempts: cfg.MaxLoginAttempts, LoginBlockDuration: cfg.LoginBlockDuration,
@@ -81,10 +88,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	})
 	server := httpapp.New(httpapp.Config{
 		TaskTimezone: cfg.Scheduler.Timezone, TokenTTL: cfg.TokenTTL, RefreshTokenTTL: cfg.RefreshTokenTTL, AppOrigins: cfg.AllowedAppOrigins(), Port: cfg.Port, Timeout: cfg.Timeout, IdleTimeout: cfg.IdleTimeout,
-	}, httpapp.Dependencies{Returns: returns, Tasks: task.New(db), Roles: role.New(db), Positions: position.New(db), Files: fileService, Logger: log, Auth: authService, Users: userService, Tokens: tokens, Products: productService, Stores: storeService, Prices: priceService, Discounts: price.NewDiscounts(db, cfg.Scheduler.Timezone), Stoppers: stopper.New(db, cfg.Scheduler.Timezone), PriceTags: pricetag.New(db), Stocks: stock.New(db), ProductInfo: productService, Marketplace: marketplaces})
+	}, httpapp.Dependencies{Returns: returns, Tasks: task.New(db), Roles: role.New(db), Positions: position.New(db), Files: fileService, Logger: log, Auth: authService, Users: userService, Tokens: tokens, Products: productService, Stores: storeService, Prices: priceService, Discounts: price.NewDiscounts(db, cfg.Scheduler.Timezone), Stoppers: stopper.New(db, cfg.Scheduler.Timezone), Storage: storagegroup.New(db), Equipment: equipmenttype.New(db), Models: equipmenttype.NewModels(db), Units: storeequipment.New(db), Markdowns: markdowns, PriceTags: pricetag.New(db), Stocks: stock.New(db), ProductInfo: productService, Marketplace: marketplaces})
 	jobs, err := newScheduler(ctx, log, cfg.Scheduler, db, oneCService, priceService, queueJob, returns.SyncActiveStatuses, func(ctx context.Context) error {
 		return oneCService.SyncSales(ctx, time.Now().In(location))
-	})
+	}, markdownApproveJob(log, markdowns))
 	if err != nil {
 		return nil, errors.Join(err, db.Stop())
 	}

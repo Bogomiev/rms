@@ -53,6 +53,11 @@ make install
 | `GET /users/?limit=50&offset=0` | С access-cookie: список пользователей, лимит 1–100 |
 | `POST /users/` | Только администратор: JSON `user_token`, `name`, `password`, `is_admin` |
 | `GET /stoppers/` | Администратор или роль `manager`: справочник стопперов (см. [docs/stoppers.md](docs/stoppers.md)) |
+| `GET /storage_groups/` | Только администратор: группы хранения и группа хранения товаров (см. [docs/storage_groups.md](docs/storage_groups.md)) |
+| `GET /equipment_types/` | Только администратор: типы оборудования (см. [docs/equipment_types.md](docs/equipment_types.md)) |
+| `GET /equipment_models/` | Только администратор: модели оборудования (см. [docs/equipment_types.md](docs/equipment_types.md)) |
+| `GET /store_equipment/stores`, `GET /store_equipment/?store_id=` | Только администратор: оборудование в точках (см. [docs/store_equipment.md](docs/store_equipment.md)) |
+| `GET /markdowns/?store_id=` | Уценка: магазин отправляет партии, через 20 минут они согласуются автоматически со скидкой 30 % (см. [docs/markdowns.md](docs/markdowns.md)) |
 | `POST /stoppers/`, `PUT /stoppers/{id}`, `DELETE /stoppers/{id}` | Администратор или роль `manager`: JSON `name`, `color`; удаление оставляет позиции без стоппера |
 | `GET /stoppers/positions?from=…&to=…&store_id=…` | Администратор или роль `manager`: акционные и ручные позиции за окно дат, цены до 4 магазинов |
 | `POST /stoppers/positions` | Администратор или роль `manager`: ручная позиция — `product_id`, `stopper_id`, `from` |

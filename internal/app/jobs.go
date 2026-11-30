@@ -17,7 +17,7 @@ type storeSyncer interface {
 	SyncStocks(context.Context) error
 }
 
-func newScheduler(ctx context.Context, log *slog.Logger, cfg scheduler.Config, db sessionCleaner, oneC storeSyncer, prices *price.Service, queueJob, returnStatusJob, salesJob scheduler.Job) (*scheduler.Scheduler, error) {
+func newScheduler(ctx context.Context, log *slog.Logger, cfg scheduler.Config, db sessionCleaner, oneC storeSyncer, prices *price.Service, queueJob, returnStatusJob, salesJob, markdownJob scheduler.Job) (*scheduler.Scheduler, error) {
 	registry := map[string]scheduler.Job{
 		"session_cleanup":   sessionCleanupJob(log, db),
 		"store_sync":        oneC.SyncStores,
@@ -40,11 +40,15 @@ func newScheduler(ctx context.Context, log *slog.Logger, cfg scheduler.Config, d
 	if _, exists := jobs["sales_sync"]; !exists {
 		jobs["sales_sync"] = scheduler.JobConfig{Enabled: true, Schedule: "*/30 * * * *", Timeout: 5 * time.Minute}
 	}
+	registry["markdown_approve"] = markdownJob
 	if _, exists := jobs["message_queue"]; !exists {
 		jobs["message_queue"] = scheduler.JobConfig{Enabled: true, Schedule: "@every 5s", Timeout: 2 * time.Minute}
 	}
 	if _, exists := jobs["return_status_sync"]; !exists {
 		jobs["return_status_sync"] = scheduler.JobConfig{Enabled: true, Schedule: "@every 1m", Timeout: time.Minute}
+	}
+	if _, exists := jobs["markdown_approve"]; !exists {
+		jobs["markdown_approve"] = scheduler.JobConfig{Enabled: true, Schedule: "@every 1m", Timeout: time.Minute}
 	}
 	if _, exists := jobs["today_price_changes_sync"]; !exists {
 		jobs["today_price_changes_sync"] = scheduler.JobConfig{Enabled: true, Schedule: "0 * * * *", Timeout: 5 * time.Minute}
@@ -60,4 +64,22 @@ func newScheduler(ctx context.Context, log *slog.Logger, cfg scheduler.Config, d
 		}
 	}
 	return scheduler.New(ctx, log, cfg, registry)
+}
+
+type markdownApprover interface {
+	ApproveDue(context.Context) (int64, error)
+}
+
+// markdownApproveJob approves markdown positions pending for 20 minutes (see markdown.AutoApproveAfter).
+func markdownApproveJob(log *slog.Logger, markdowns markdownApprover) scheduler.Job {
+	return func(ctx context.Context) error {
+		count, err := markdowns.ApproveDue(ctx)
+		if err != nil {
+			return err
+		}
+		if count > 0 {
+			log.Info("markdowns approved automatically", "count", count)
+		}
+		return nil
+	}
 }

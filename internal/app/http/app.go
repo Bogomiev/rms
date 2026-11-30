@@ -41,6 +41,11 @@ type Dependencies struct {
 	Files       hdlr.FileService
 	Discounts   hdlr.DiscountService
 	Stoppers    hdlr.StopperService
+	Storage     hdlr.StorageGroupService
+	Equipment   hdlr.EquipmentTypeService
+	Models      hdlr.EquipmentModelService
+	Units       hdlr.StoreEquipmentService
+	Markdowns   hdlr.MarkdownService
 	PriceTags   hdlr.PriceTagService
 	Prices      hdlr.PriceService
 	Stocks      hdlr.StockService
@@ -62,6 +67,11 @@ func New(cfg Config, deps Dependencies) *App {
 	handler.ConfigurePriceStock(deps.Prices, deps.Stocks)
 	handler.ConfigureDiscounts(deps.Discounts)
 	handler.ConfigureStoppers(deps.Stoppers)
+	handler.ConfigureStorageGroups(deps.Storage)
+	handler.ConfigureEquipmentTypes(deps.Equipment)
+	handler.ConfigureEquipmentModels(deps.Models)
+	handler.ConfigureStoreEquipment(deps.Units)
+	handler.ConfigureMarkdowns(deps.Markdowns)
 	handler.ConfigurePriceTags(deps.PriceTags)
 	handler.ConfigureProductInfo(deps.ProductInfo, deps.Marketplace)
 	handler.ConfigureFiles(deps.Files)
@@ -98,6 +108,51 @@ func New(cfg Config, deps Dependencies) *App {
 		r.Put("/positions/stopper", handler.SetPositionsStopper)
 		r.Put("/positions/period", handler.SetPositionsPeriod)
 		r.Get("/products", handler.StopperProducts)
+	})
+	// The equipment (storage groups, equipment types and models, units in the stores) is for admins only;
+	// the manager role manages stoppers but not the equipment.
+	router.Route("/storage_groups", func(r chi.Router) {
+		r.Use(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth))
+		r.Get("/", handler.StorageGroupList)
+		r.Post("/", handler.CreateStorageGroup)
+		r.Get("/products", handler.StorageGroupProducts)
+		r.Put("/products", handler.SetProductsStorageGroup)
+		r.Put("/{id}", handler.SaveStorageGroup)
+		r.Delete("/{id}", handler.DeleteStorageGroup)
+	})
+	router.Route("/equipment_types", func(r chi.Router) {
+		r.Use(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth))
+		r.Get("/", handler.EquipmentTypeList)
+		r.Post("/", handler.CreateEquipmentType)
+		r.Put("/{id}", handler.SaveEquipmentType)
+		r.Delete("/{id}", handler.DeleteEquipmentType)
+	})
+	router.Route("/equipment_models", func(r chi.Router) {
+		r.Use(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth))
+		r.Get("/", handler.EquipmentModelList)
+		r.Post("/", handler.CreateEquipmentModel)
+		r.Put("/{id}", handler.SaveEquipmentModel)
+		r.Delete("/{id}", handler.DeleteEquipmentModel)
+	})
+	// Units of equipment in the stores: GET /?store_id= lists the units of a store, /stores — the stores with their counts.
+	router.Route("/store_equipment", func(r chi.Router) {
+		r.Use(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth))
+		r.Get("/", handler.StoreEquipmentList)
+		r.Get("/stores", handler.EquipmentStoreList)
+		r.Post("/", handler.CreateStoreEquipment)
+		r.Put("/{id}", handler.SaveStoreEquipment)
+		r.Delete("/{id}", handler.DeleteStoreEquipment)
+	})
+	// Markdowns: a store sends batches and finishes them (any signed-in user of the store); a batch is approved
+	// automatically 20 minutes after it is sent (the markdown_approve job).
+	router.Route("/markdowns", func(r chi.Router) {
+		r.Use(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth))
+		r.Get("/", handler.StoreMarkdownList)
+		r.Post("/", handler.CreateMarkdown)
+		r.Get("/product", handler.MarkdownProduct)
+		r.Put("/{id}/finish", handler.FinishMarkdown)
+		r.Post("/{id}/photos", handler.AddMarkdownPhoto)
+		r.Get("/photos/{photo}", handler.MarkdownPhotoContent)
 	})
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/prices", handler.Prices)
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/stocks/{store_id}", handler.Stocks)
