@@ -41,6 +41,10 @@ scheduler:
       enabled: true
       schedule: "*/30 * * * *"
       timeout: 5m
+    markdown_approve:
+      enabled: true
+      schedule: "@every 1m"
+      timeout: 1m
     today_price_changes_sync:
       enabled: true
       schedule: "0 * * * *"

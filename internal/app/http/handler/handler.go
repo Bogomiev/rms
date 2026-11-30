@@ -28,26 +28,31 @@ type TokenVerifier interface {
 }
 
 type Handler struct {
-	returns        ReturnRequestService
-	tasks          TaskService
-	taskTimezone   *time.Location
-	roles          RoleService
-	positions      PositionService
-	files          FileService
-	discounts      DiscountService
-	stoppers       StopperService
-	priceTags      PriceTagService
-	prices         PriceService
-	stocks         StockService
-	marketplace    MarketplaceService
-	productInfo    ProductInfoService
-	tokens         TokenVerifier
-	authService    AuthService
-	userService    UserService
-	productService ProductService
-	storeService   StoreService
-	accessTTL      time.Duration
-	refreshTTL     time.Duration
+	returns         ReturnRequestService
+	tasks           TaskService
+	taskTimezone    *time.Location
+	roles           RoleService
+	positions       PositionService
+	files           FileService
+	discounts       DiscountService
+	stoppers        StopperService
+	storageGroups   StorageGroupService
+	equipmentTypes  EquipmentTypeService
+	equipmentModels EquipmentModelService
+	storeEquipment  StoreEquipmentService
+	markdowns       MarkdownService
+	priceTags       PriceTagService
+	prices          PriceService
+	stocks          StockService
+	marketplace     MarketplaceService
+	productInfo     ProductInfoService
+	tokens          TokenVerifier
+	authService     AuthService
+	userService     UserService
+	productService  ProductService
+	storeService    StoreService
+	accessTTL       time.Duration
+	refreshTTL      time.Duration
 }
 
 func NewHandler(auth AuthService, user UserService) *Handler {

@@ -1,4 +1,4 @@
 package version
 
 // Current is the application version returned by the public API.
-const Current = "1.2.8.2"
+const Current = "1.2.8.3"
