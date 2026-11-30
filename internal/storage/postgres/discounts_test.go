@@ -19,7 +19,13 @@ func TestDiscountsCurrentPriceAndEnd(t *testing.T) {
 	if _, err := s.AddProduct(ctx, &models.Product{ID: product, Code: productCode, Name: "Product"}); err != nil {
 		t.Fatal(err)
 	}
+	withoutCode := uuid.New()
+	if _, err := s.AddProduct(ctx, &models.Product{ID: withoutCode, Name: "Product without code"}); err != nil {
+		t.Fatal(err)
+	}
 	items := []models.Price{
+		{Period: "2020-01-01T00:00:00", PriceType: store.PriceTypePromo, ProductID: withoutCode, DocID: doc, Price: "100"},
+		{Period: "2020-01-01T00:00:00", PriceType: store.PriceTypePromo, ProductID: uuid.New(), DocID: doc, Price: "100"},
 		{Period: "2020-01-01T00:00:00", PriceType: store.PriceTypePromo, ProductID: product, DocID: doc, Price: "149"},
 		{Period: "2099-01-01T00:00:00", PriceType: store.PriceTypePromo, ProductID: product, DocID: doc, Price: "0"},
 		{Period: "2020-01-01T00:00:00", PriceType: store.PriceTypePromo, ProductID: cancelled, DocID: doc, Price: "100"},

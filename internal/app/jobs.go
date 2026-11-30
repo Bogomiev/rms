@@ -17,7 +17,7 @@ type storeSyncer interface {
 	SyncStocks(context.Context) error
 }
 
-func newScheduler(ctx context.Context, log *slog.Logger, cfg scheduler.Config, db sessionCleaner, oneC storeSyncer, prices *price.Service, queueJob, returnStatusJob scheduler.Job) (*scheduler.Scheduler, error) {
+func newScheduler(ctx context.Context, log *slog.Logger, cfg scheduler.Config, db sessionCleaner, oneC storeSyncer, prices *price.Service, queueJob, returnStatusJob, salesJob scheduler.Job) (*scheduler.Scheduler, error) {
 	registry := map[string]scheduler.Job{
 		"session_cleanup":   sessionCleanupJob(log, db),
 		"store_sync":        oneC.SyncStores,
@@ -29,13 +29,17 @@ func newScheduler(ctx context.Context, log *slog.Logger, cfg scheduler.Config, d
 	registry["today_price_changes_sync"] = func(ctx context.Context) error {
 		return prices.SyncTodayPriceChanges(ctx, oneC)
 	}
-	jobs := make(map[string]scheduler.JobConfig, len(cfg.Jobs)+2)
+	jobs := make(map[string]scheduler.JobConfig, len(cfg.Jobs)+4)
 	for name, job := range cfg.Jobs {
 		jobs[name] = job
 	}
 	cfg.Jobs = jobs
 	registry["message_queue"] = queueJob
 	registry["return_status_sync"] = returnStatusJob
+	registry["sales_sync"] = salesJob
+	if _, exists := jobs["sales_sync"]; !exists {
+		jobs["sales_sync"] = scheduler.JobConfig{Enabled: true, Schedule: "*/30 * * * *", Timeout: 5 * time.Minute}
+	}
 	if _, exists := jobs["message_queue"]; !exists {
 		jobs["message_queue"] = scheduler.JobConfig{Enabled: true, Schedule: "@every 5s", Timeout: 2 * time.Minute}
 	}

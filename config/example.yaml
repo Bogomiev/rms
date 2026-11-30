@@ -37,6 +37,10 @@ scheduler:
       enabled: true
       schedule: "@every 1m"
       timeout: 1m
+    sales_sync:
+      enabled: true
+      schedule: "*/30 * * * *"
+      timeout: 5m
     today_price_changes_sync:
       enabled: true
       schedule: "0 * * * *"

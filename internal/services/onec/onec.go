@@ -45,6 +45,7 @@ type Products interface {
 
 type Service struct {
 	inventory Inventory
+	sales     SalesRepository
 	baseURL   string
 	client    *http.Client
 	stores    Stores
