@@ -15,14 +15,22 @@ func Credentials(userToken, password string) []string {
 	}
 	return messages
 }
+// NewUser checks a new user or a new PIN of a user (the same for admins).
 func NewUser(userToken, name, password string, isAdmin bool) []string {
 	messages := Credentials(userToken, password)
 	if strings.TrimSpace(name) == "" || utf8.RuneCountInString(name) > 255 {
 		messages = append(messages, "name must contain 1 to 255 characters")
 	}
-	isPIN := len(password) == 8 && strings.Trim(password, "0123456789") == ""
-	if len(password) < 5 && (isAdmin || !isPIN) {
-		messages = append(messages, "new password must contain at least 8 bytes (non-admin users may use a 5-digit PIN)")
+	if !IsPIN(password) {
+		messages = append(messages, "PIN must contain exactly 5 digits")
 	}
 	return messages
+}
+
+// PINLength is the length of a PIN: the login screen of the store takes 5 digits.
+const PINLength = 5
+
+// IsPIN tells whether a new PIN of a user is 5 digits. Logging in still accepts the passwords set before.
+func IsPIN(pin string) bool {
+	return len(pin) == PINLength && strings.Trim(pin, "0123456789") == ""
 }

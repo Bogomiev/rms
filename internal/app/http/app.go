@@ -46,6 +46,7 @@ type Dependencies struct {
 	Models      hdlr.EquipmentModelService
 	Units       hdlr.StoreEquipmentService
 	Markdowns   hdlr.MarkdownService
+	SalesPlans  hdlr.SalesPlanService
 	PriceTags   hdlr.PriceTagService
 	Prices      hdlr.PriceService
 	Stocks      hdlr.StockService
@@ -72,6 +73,7 @@ func New(cfg Config, deps Dependencies) *App {
 	handler.ConfigureEquipmentModels(deps.Models)
 	handler.ConfigureStoreEquipment(deps.Units)
 	handler.ConfigureMarkdowns(deps.Markdowns)
+	handler.ConfigureSalesPlans(deps.SalesPlans)
 	handler.ConfigurePriceTags(deps.PriceTags)
 	handler.ConfigureProductInfo(deps.ProductInfo, deps.Marketplace)
 	handler.ConfigureFiles(deps.Files)
@@ -143,6 +145,20 @@ func New(cfg Config, deps Dependencies) *App {
 		r.Put("/{id}", handler.SaveStoreEquipment)
 		r.Delete("/{id}", handler.DeleteStoreEquipment)
 	})
+	// Sales plans of the stores by month are for admins only: uploaded from Excel and corrected by hand.
+	router.Route("/sales_plans", func(r chi.Router) {
+		r.Use(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth))
+		r.Get("/", handler.SalesPlanYear)
+		r.Get("/log", handler.SalesPlanLog)
+		r.Get("/days", handler.SalesPlanDays)
+		r.Put("/days", handler.SplitSalesPlan)
+		r.Post("/generate", handler.GenerateSalesPlan)
+		r.Get("/weekdays", handler.SalesWeekdays)
+		r.Post("/import", handler.ImportSalesPlan)
+		r.Put("/plan", handler.EditSalesPlan)
+	})
+	// The sales of a store today and yesterday against the plan, for the dashboard widget (any signed-in user).
+	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/sales/store", handler.StoreSales)
 	// Markdowns: a store sends batches and finishes them (any signed-in user of the store); a batch is approved
 	// automatically 20 minutes after it is sent (the markdown_approve job).
 	router.Route("/markdowns", func(r chi.Router) {

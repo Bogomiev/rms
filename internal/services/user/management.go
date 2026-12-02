@@ -28,7 +28,7 @@ func prepareUser(in models.UserInput, create bool) (models.UserInput, error) {
 	}
 	pass := in.Password
 	if !create && pass == "" {
-		pass = "unchanged-password"
+		pass = "00000" // the PIN is kept
 	}
 	if len(validation.NewUser(in.UserToken, in.Name, pass, in.IsAdmin)) > 0 {
 		return in, services.ErrInvalid

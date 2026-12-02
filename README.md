@@ -58,6 +58,8 @@ make install
 | `GET /equipment_models/` | Только администратор: модели оборудования (см. [docs/equipment_types.md](docs/equipment_types.md)) |
 | `GET /store_equipment/stores`, `GET /store_equipment/?store_id=` | Только администратор: оборудование в точках (см. [docs/store_equipment.md](docs/store_equipment.md)) |
 | `GET /markdowns/?store_id=` | Уценка: магазин отправляет партии, через 20 минут они согласуются автоматически со скидкой 30 % (см. [docs/markdowns.md](docs/markdowns.md)) |
+| `GET /sales_plans/?year=` | Планы продаж магазинов по месяцам: загрузка из Excel, ручная правка и журнал, только для администратора (см. [docs/sales_plans.md](docs/sales_plans.md)) |
+| `GET /sales/store?store_id=` | Продажи магазина сегодня и вчера против плана дня — виджет «Продажи и план» на дашборде магазина |
 | `POST /stoppers/`, `PUT /stoppers/{id}`, `DELETE /stoppers/{id}` | Администратор или роль `manager`: JSON `name`, `color`; удаление оставляет позиции без стоппера |
 | `GET /stoppers/positions?from=…&to=…&store_id=…` | Администратор или роль `manager`: акционные и ручные позиции за окно дат, цены до 4 магазинов |
 | `POST /stoppers/positions` | Администратор или роль `manager`: ручная позиция — `product_id`, `stopper_id`, `from` |

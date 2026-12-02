@@ -74,7 +74,7 @@ func TestPersonnelLifecycle(t *testing.T) {
 	if err != nil || pos.Name != "Cashier" || !pos.SellerSelectionAvailable || !pos.StoreSelectionAvailable || !pos.StoreSelectionRequired || len(pos.Roles) != 1 {
 		t.Fatalf("rollback: %+v %v", pos, err)
 	}
-	in := models.UserInput{Name: "User", UserToken: "employee", Password: "password", Position: &posID}
+	in := models.UserInput{Name: "User", UserToken: "employee", Password: "12345", Position: &posID}
 	uid, err := users.AddUser(ctx, in)
 	if err != nil {
 		t.Fatal(err)
