@@ -45,7 +45,7 @@ func TestHandlersForwardContextAndMapErrors(t *testing.T) {
 		{"login", `{"user_token":"a@example.com","password":"password"}`, func(h *Handler) http.HandlerFunc { return h.Login }},
 		{"logout", `{"refreshToken":"token"}`, func(h *Handler) http.HandlerFunc { return h.Logout }},
 		{"refresh", `{"refreshToken":"token"}`, func(h *Handler) http.HandlerFunc { return h.RefreshToken }},
-		{"create", `{"user_token":"a@example.com","name":"A","password":"password"}`, func(h *Handler) http.HandlerFunc { return h.CreateUser }},
+		{"create", `{"user_token":"a@example.com","name":"A","password":"12345"}`, func(h *Handler) http.HandlerFunc { return h.CreateUser }},
 		{"list", "", func(h *Handler) http.HandlerFunc { return h.UserList }},
 	}
 	failures := []struct {
