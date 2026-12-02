@@ -427,13 +427,17 @@ func (s *Storage) SetPriceTagsPrinted(ctx context.Context, taskID int64, ids []i
 	return status, personnelError(tx.Commit())
 }
 
-// PriceTagProducts finds catalogue products by name, code or barcode for adding to the task.
-func (s *Storage) PriceTagProducts(ctx context.Context, taskID int64, query string, limit int) ([]models.PriceTagProduct, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT p.id,p.code,p.name,
+// PriceTagProducts finds catalogue products by name, code or one of the barcodes for adding to the task; the
+// products found by a barcode go first, in the order of the barcodes.
+func (s *Storage) PriceTagProducts(ctx context.Context, taskID int64, query string, barcodes []string, limit int) ([]models.PriceTagProduct, error) {
+	rows, err := s.db.QueryContext(ctx, `WITH m AS (SELECT product_id,MIN(array_position($4::text[],barcode)) pos
+ FROM product_barcodes WHERE barcode=ANY($4::text[]) GROUP BY product_id)
+ SELECT p.id,p.code,p.name,
  COALESCE((SELECT barcode FROM product_barcodes WHERE product_id=p.id ORDER BY is_base DESC,position LIMIT 1),''),
- EXISTS(SELECT 1 FROM price_tag_task_items i WHERE i.task_id=$3 AND i.product_id=p.id AND `+priceTagPending("i")+`)
- FROM products p WHERE p.code ILIKE $1 OR p.name ILIKE $1 OR EXISTS(SELECT 1 FROM product_barcodes b WHERE b.product_id=p.id AND b.barcode=$4)
- ORDER BY p.name,p.id LIMIT $2`, "%"+escapeLike(query)+"%", limit, taskID, query)
+ EXISTS(SELECT 1 FROM price_tag_task_items i WHERE i.task_id=$3 AND i.product_id=p.id AND `+priceTagPending("i")+`),
+ m.pos IS NOT NULL
+ FROM products p LEFT JOIN m ON m.product_id=p.id WHERE m.pos IS NOT NULL OR p.code ILIKE $1 OR p.name ILIKE $1
+ ORDER BY m.pos NULLS LAST,p.name,p.id LIMIT $2`, "%"+escapeLike(query)+"%", limit, taskID, pq.Array(barcodes))
 	if err != nil {
 		return nil, err
 	}
@@ -441,7 +445,7 @@ func (s *Storage) PriceTagProducts(ctx context.Context, taskID int64, query stri
 	out := []models.PriceTagProduct{}
 	for rows.Next() {
 		var v models.PriceTagProduct
-		if err = rows.Scan(&v.ID, &v.Code, &v.Name, &v.Barcode, &v.Added); err != nil {
+		if err = rows.Scan(&v.ID, &v.Code, &v.Name, &v.Barcode, &v.Added, &v.Match); err != nil {
 			return nil, err
 		}
 		out = append(out, v)

@@ -15,7 +15,8 @@ import (
 const activeProducts = `SELECT DISTINCT product_id FROM stocks WHERE stock>0`
 
 func (s *Storage) StorageGroups(ctx context.Context) ([]models.StorageGroup, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT g.id,g.name,g.note,g.icon,g.temp_min::float8,g.temp_max::float8,g.default_type_id,count(p.product_id),count(a.product_id)
+	rows, err := s.db.QueryContext(ctx, `SELECT g.id,g.name,g.note,g.icon,g.temp_min::float8,g.temp_max::float8,g.default_type_id,count(p.product_id),count(a.product_id),
+ (SELECT COALESCE(array_agg(l.type_id ORDER BY l.type_id),'{}') FROM equipment_type_groups l WHERE l.group_id=g.id)
  FROM storage_groups g LEFT JOIN product_storage_groups p ON p.storage_group_id=g.id
  LEFT JOIN (`+activeProducts+`) a ON a.product_id=p.product_id
  GROUP BY g.id ORDER BY g.id`)
@@ -26,44 +27,91 @@ func (s *Storage) StorageGroups(ctx context.Context) ([]models.StorageGroup, err
 	out := []models.StorageGroup{}
 	for rows.Next() {
 		var v models.StorageGroup
-		if err = rows.Scan(&v.ID, &v.Name, &v.Note, &v.Icon, &v.TempMin, &v.TempMax, &v.DefaultTypeID, &v.Products, &v.Active); err != nil {
+		var types pq.Int64Array
+		if err = rows.Scan(&v.ID, &v.Name, &v.Note, &v.Icon, &v.TempMin, &v.TempMax, &v.DefaultTypeID, &v.Products, &v.Active, &types); err != nil {
 			return nil, err
 		}
+		v.TypeIDs = []int64(types)
 		out = append(out, v)
 	}
 	return out, rows.Err()
 }
-// typeSuits is the condition of a type t suiting the conditions $1…$2 of a group: a group without cooling
-// takes a type without a temperature mode, otherwise the allowed range of the type lies within the group's.
-const typeSuits = `CASE WHEN $1::numeric IS NULL THEN t.class='none' ELSE t.class<>'none' AND t.temp_lo>=$1 AND t.temp_hi<=$2 END`
-
-// defaultTypeSuits checks the default type of a group; an unknown or unsuitable type is invalid.
-func (s *Storage) defaultTypeSuits(ctx context.Context, in models.StorageGroupInput) error {
-	if in.DefaultTypeID == nil {
-		return nil
+// tradeTypes checks that the types given to a group (its allowed types and its default) are trade equipment: an
+// unknown type or a type of another kind is invalid. The temperature mode of a type does not matter: the page marks
+// a type that does not suit the conditions of the group.
+func tradeTypes(ctx context.Context, tx *sql.Tx, in models.StorageGroupInput) error {
+	ids := []int64{}
+	if in.TypeIDs != nil {
+		ids = append(ids, *in.TypeIDs...)
 	}
-	var ok bool
-	err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM equipment_types t WHERE t.id=$3 AND "+typeSuits+")", in.TempMin, in.TempMax, *in.DefaultTypeID).Scan(&ok)
-	if err == nil && !ok {
+	if in.DefaultTypeID != nil {
+		ids = append(ids, *in.DefaultTypeID)
+	}
+	var bad bool
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM unnest($1::smallint[]) v(id) LEFT JOIN equipment_types t ON t.id=v.id WHERE t.id IS NULL OR t.kind<>'trade')", pq.Array(ids)).Scan(&bad)
+	if err == nil && bad {
 		err = storage.ErrInvalid
 	}
 	return err
 }
+
+// setGroupTypes keeps the allowed types of a group: the given ones (nil — as they are) and the default type.
+func setGroupTypes(ctx context.Context, tx *sql.Tx, id int64, in models.StorageGroupInput) error {
+	if in.TypeIDs != nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM equipment_type_groups WHERE group_id=$1 AND NOT type_id=ANY($2::smallint[])", id, pq.Array(*in.TypeIDs)); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO equipment_type_groups(group_id,type_id) SELECT $1,unnest($2::smallint[]) ON CONFLICT DO NOTHING", id, pq.Array(*in.TypeIDs)); err != nil {
+			return personnelError(err)
+		}
+	}
+	if in.DefaultTypeID != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO equipment_type_groups(group_id,type_id) VALUES($1,$2) ON CONFLICT DO NOTHING", id, *in.DefaultTypeID); err != nil {
+			return personnelError(err)
+		}
+	}
+	return nil
+}
+
+// AddStorageGroup adds a group with its allowed equipment types (trade equipment only).
 func (s *Storage) AddStorageGroup(ctx context.Context, in models.StorageGroupInput) (int64, error) {
-	if err := s.defaultTypeSuits(ctx, in); err != nil {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	if err = tradeTypes(ctx, tx, in); err != nil {
 		return 0, err
 	}
 	var id int64
-	err := s.db.QueryRowContext(ctx, "INSERT INTO storage_groups(name,note,icon,temp_min,temp_max,default_type_id) VALUES($1,$2,$3,$4,$5,$6) RETURNING id",
-		in.Name, in.Note, in.Icon, in.TempMin, in.TempMax, in.DefaultTypeID).Scan(&id)
-	return id, personnelError(err)
+	if err = tx.QueryRowContext(ctx, "INSERT INTO storage_groups(name,note,icon,temp_min,temp_max,default_type_id) VALUES($1,$2,$3,$4,$5,$6) RETURNING id",
+		in.Name, in.Note, in.Icon, in.TempMin, in.TempMax, in.DefaultTypeID).Scan(&id); err != nil {
+		return 0, personnelError(err)
+	}
+	if err = setGroupTypes(ctx, tx, id, in); err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
 }
+
+// SaveStorageGroup saves a group and its allowed equipment types (trade equipment only).
 func (s *Storage) SaveStorageGroup(ctx context.Context, id int64, in models.StorageGroupInput) error {
-	if err := s.defaultTypeSuits(ctx, in); err != nil {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
-	return affected(s.db.ExecContext(ctx, "UPDATE storage_groups SET name=$2,note=$3,icon=$4,temp_min=$5,temp_max=$6,default_type_id=$7 WHERE id=$1",
-		id, in.Name, in.Note, in.Icon, in.TempMin, in.TempMax, in.DefaultTypeID))
+	defer tx.Rollback()
+	if err = tradeTypes(ctx, tx, in); err != nil {
+		return err
+	}
+	if err = affected(tx.ExecContext(ctx, "UPDATE storage_groups SET name=$2,note=$3,icon=$4,temp_min=$5,temp_max=$6,default_type_id=$7 WHERE id=$1",
+		id, in.Name, in.Note, in.Icon, in.TempMin, in.TempMax, in.DefaultTypeID)); err != nil {
+		return err
+	}
+	if err = setGroupTypes(ctx, tx, id, in); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // DeleteStorageGroup leaves the products of the group without a group.

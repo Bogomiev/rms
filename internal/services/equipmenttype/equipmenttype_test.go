@@ -43,6 +43,12 @@ func TestValidation(t *testing.T) {
 		with(func(v *models.EquipmentTypeInput) { m := good; m.AlarmHi = f(4); v.Mode = &m }),
 		with(func(v *models.EquipmentTypeInput) { m := good; m.Delay = -1; v.Mode = &m }),
 		with(func(v *models.EquipmentTypeInput) { m := good; m.Lo = -0.25; v.Mode = &m }),
+		// Only trade equipment has a temperature mode and storage groups; the groups are positive, each once.
+		with(func(v *models.EquipmentTypeInput) { v.Kind = "furniture" }),
+		with(func(v *models.EquipmentTypeInput) { v.Kind = "car" }),
+		with(func(v *models.EquipmentTypeInput) { v.Kind, v.Class, v.Mode, v.GroupIDs = "other", "none", nil, &[]int64{1} }),
+		with(func(v *models.EquipmentTypeInput) { v.GroupIDs = &[]int64{1, 1} }),
+		with(func(v *models.EquipmentTypeInput) { v.GroupIDs = &[]int64{0} }),
 	} {
 		if _, err := s.AddEquipmentType(ctx, in); !errors.Is(err, services.ErrInvalid) {
 			t.Fatalf("%+v accepted: %v", in, err)
@@ -52,7 +58,10 @@ func TestValidation(t *testing.T) {
 	if err != nil || got.ID != 3 || st.saved.Name != "Шкаф" || st.saved.Code != "Ш1" || st.saved.Hint != "сверху" {
 		t.Fatalf("%+v %+v %v", got, st.saved, err)
 	}
-	if _, err = s.AddEquipmentType(ctx, models.EquipmentTypeInput{Name: "Стеллаж", Class: "none", Color: "gray", Frames: 1}); err != nil {
+	if _, err = s.AddEquipmentType(ctx, models.EquipmentTypeInput{Name: "Стеллаж", Class: "none", Color: "gray", Frames: 1}); err != nil || st.saved.Kind != "trade" {
+		t.Fatalf("no kind is trade equipment: %v %q", err, st.saved.Kind)
+	}
+	if _, err = s.AddEquipmentType(ctx, models.EquipmentTypeInput{Name: "Стол", Kind: "furniture", Class: "none", Color: "gray", Frames: 1, GroupIDs: &[]int64{}}); err != nil {
 		t.Fatal(err)
 	}
 	m := good

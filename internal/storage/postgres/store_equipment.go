@@ -38,11 +38,11 @@ func (s *Storage) EquipmentStores(ctx context.Context) ([]models.EquipmentStore,
 	return out, rows.Err()
 }
 
-const storeEquipmentColumns = "id,store_id::text,type_id,model_id,no,shelves,inv_no,place"
+const storeEquipmentColumns = "id,store_id::text,type_id,model_id,no,name,shelves,inv_no,place"
 
 func scanStoreEquipment(row interface{ Scan(...any) error }) (models.StoreEquipment, error) {
 	var v models.StoreEquipment
-	err := row.Scan(&v.ID, &v.StoreID, &v.TypeID, &v.ModelID, &v.No, &v.Shelves, &v.InvNo, &v.Place)
+	err := row.Scan(&v.ID, &v.StoreID, &v.TypeID, &v.ModelID, &v.No, &v.Name, &v.Shelves, &v.InvNo, &v.Place)
 	return v, err
 }
 
@@ -87,16 +87,16 @@ func (s *Storage) AddStoreEquipment(ctx context.Context, in models.StoreEquipmen
 	if err = tx.QueryRowContext(ctx, "SELECT type_id FROM equipment_models WHERE id=$1", in.ModelID).Scan(&typeID); err != nil {
 		return models.StoreEquipment{}, invalidWhenMissing(err)
 	}
-	v, err := scanStoreEquipment(tx.QueryRowContext(ctx, `INSERT INTO store_equipment(store_id,type_id,model_id,no,shelves,inv_no,place)
- SELECT $1::uuid,$2,$3,COALESCE(max(no),0)+1,$4,$5,$6 FROM store_equipment WHERE store_id=$1::uuid AND type_id=$2
- RETURNING `+storeEquipmentColumns, in.StoreID, typeID, in.ModelID, in.Shelves, in.InvNo, in.Place))
+	v, err := scanStoreEquipment(tx.QueryRowContext(ctx, `INSERT INTO store_equipment(store_id,type_id,model_id,no,shelves,inv_no,place,name)
+ SELECT $1::uuid,$2,$3,COALESCE(max(no),0)+1,$4,$5,$6,$7 FROM store_equipment WHERE store_id=$1::uuid AND type_id=$2
+ RETURNING `+storeEquipmentColumns, in.StoreID, typeID, in.ModelID, in.Shelves, in.InvNo, in.Place, in.Name))
 	if err != nil {
 		return models.StoreEquipment{}, personnelError(err)
 	}
 	return v, personnelError(tx.Commit())
 }
 
-// SaveStoreEquipment saves a unit: another model of the same type, its shelves, inventory number and place.
+// SaveStoreEquipment saves a unit: another model of the same type, its name, shelves, inventory number and place.
 func (s *Storage) SaveStoreEquipment(ctx context.Context, id int64, in models.StoreEquipmentInput) error {
 	var unitType int64
 	if err := s.db.QueryRowContext(ctx, "SELECT type_id FROM store_equipment WHERE id=$1", id).Scan(&unitType); err != nil {
@@ -109,7 +109,7 @@ func (s *Storage) SaveStoreEquipment(ctx context.Context, id int64, in models.St
 	if modelType != unitType {
 		return storage.ErrInvalid
 	}
-	return affected(s.db.ExecContext(ctx, "UPDATE store_equipment SET model_id=$2,shelves=$3,inv_no=$4,place=$5 WHERE id=$1", id, in.ModelID, in.Shelves, in.InvNo, in.Place))
+	return affected(s.db.ExecContext(ctx, "UPDATE store_equipment SET model_id=$2,shelves=$3,inv_no=$4,place=$5,name=$6 WHERE id=$1", id, in.ModelID, in.Shelves, in.InvNo, in.Place, in.Name))
 }
 
 func (s *Storage) DeleteStoreEquipment(ctx context.Context, id int64) error {

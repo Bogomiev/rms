@@ -6,10 +6,11 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/lib/pq"
 	"rms/internal/domain/models"
 )
 
-const equipmentTypeColumns = "id,name,class,temp_set::float8,temp_lo::float8,temp_hi::float8,alarm_lo::float8,alarm_hi::float8,alarm_delay,code,color,frames,hint"
+const equipmentTypeColumns = "id,name,kind,class,temp_set::float8,temp_lo::float8,temp_hi::float8,alarm_lo::float8,alarm_hi::float8,alarm_delay,code,color,frames,hint"
 
 func (s *Storage) EquipmentTypes(ctx context.Context) ([]models.EquipmentType, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT "+equipmentTypeColumns+" FROM equipment_types ORDER BY id")
@@ -23,7 +24,7 @@ func (s *Storage) EquipmentTypes(ctx context.Context) ([]models.EquipmentType, e
 		var set, lo, hi sql.NullFloat64
 		var delay sql.NullInt64
 		var alarmLo, alarmHi *float64
-		if err = rows.Scan(&v.ID, &v.Name, &v.Class, &set, &lo, &hi, &alarmLo, &alarmHi, &delay, &v.Code, &v.Color, &v.Frames, &v.Hint); err != nil {
+		if err = rows.Scan(&v.ID, &v.Name, &v.Kind, &v.Class, &set, &lo, &hi, &alarmLo, &alarmHi, &delay, &v.Code, &v.Color, &v.Frames, &v.Hint); err != nil {
 			return nil, err
 		}
 		if set.Valid {
@@ -52,8 +53,37 @@ func StandardModelName(typeName string) string {
 	return typeName + " — стандартный"
 }
 
-// AddEquipmentType adds a type with its standard model.
+// setTypeGroups keeps the storage groups a type is allowed for: the given ones (nil — as they are; a type that is
+// not trade equipment has none). A group that loses the type loses it as its default type too. An unknown group is
+// a conflict.
+func setTypeGroups(ctx context.Context, tx *sql.Tx, id int64, in models.EquipmentTypeInput) error {
+	groups := in.GroupIDs
+	if in.Kind != "trade" {
+		groups = &[]int64{}
+	}
+	if groups == nil {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM equipment_type_groups WHERE type_id=$1 AND NOT group_id=ANY($2::smallint[])", id, pq.Array(*groups)); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO equipment_type_groups(group_id,type_id) SELECT unnest($2::smallint[]),$1 ON CONFLICT DO NOTHING", id, pq.Array(*groups)); err != nil {
+		return personnelError(err)
+	}
+	_, err := tx.ExecContext(ctx, "UPDATE storage_groups SET default_type_id=NULL WHERE default_type_id=$1 AND NOT id=ANY($2::smallint[])", id, pq.Array(*groups))
+	return err
+}
+
+// tradeByDefault: no kind is trade equipment, as every type was before the kinds.
+func tradeByDefault(in *models.EquipmentTypeInput) {
+	if in.Kind == "" {
+		in.Kind = "trade"
+	}
+}
+
+// AddEquipmentType adds a type with its standard model and its storage groups.
 func (s *Storage) AddEquipmentType(ctx context.Context, in models.EquipmentTypeInput) (int64, error) {
+	tradeByDefault(&in)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -61,29 +91,37 @@ func (s *Storage) AddEquipmentType(ctx context.Context, in models.EquipmentTypeI
 	defer tx.Rollback()
 	var id int64
 	args := append([]any{in.Name, in.Class}, modeValues(in.Mode)...)
-	args = append(args, in.Code, in.Color, in.Frames, in.Hint)
-	if err = tx.QueryRowContext(ctx, `INSERT INTO equipment_types(name,class,temp_set,temp_lo,temp_hi,alarm_lo,alarm_hi,alarm_delay,code,color,frames,hint)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`, args...).Scan(&id); err != nil {
+	args = append(args, in.Code, in.Color, in.Frames, in.Hint, in.Kind)
+	if err = tx.QueryRowContext(ctx, `INSERT INTO equipment_types(name,class,temp_set,temp_lo,temp_hi,alarm_lo,alarm_hi,alarm_delay,code,color,frames,hint,kind)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`, args...).Scan(&id); err != nil {
 		return 0, personnelError(err)
 	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO equipment_models(type_id,name,standard) VALUES($1,$2,true)", id, StandardModelName(in.Name)); err != nil {
 		return 0, personnelError(err)
 	}
+	if err = setTypeGroups(ctx, tx, id, in); err != nil {
+		return 0, err
+	}
 	return id, tx.Commit()
 }
 
-// SaveEquipmentType saves a type and renames its standard model; a type without cooling leaves its models
-// without a passport range and an own mode.
+// SaveEquipmentType saves a type, its storage groups (a type that is not trade equipment has none and is no group's
+// default) and renames its standard model; a type without cooling leaves its models without a passport range and an
+// own mode.
 func (s *Storage) SaveEquipmentType(ctx context.Context, id int64, in models.EquipmentTypeInput) error {
+	tradeByDefault(&in)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	args := append([]any{id, in.Name, in.Class}, modeValues(in.Mode)...)
-	args = append(args, in.Code, in.Color, in.Frames, in.Hint)
+	args = append(args, in.Code, in.Color, in.Frames, in.Hint, in.Kind)
 	if err = affected(tx.ExecContext(ctx, `UPDATE equipment_types SET name=$2,class=$3,temp_set=$4,temp_lo=$5,temp_hi=$6,alarm_lo=$7,alarm_hi=$8,
- alarm_delay=$9,code=$10,color=$11,frames=$12,hint=$13 WHERE id=$1`, args...)); err != nil {
+ alarm_delay=$9,code=$10,color=$11,frames=$12,hint=$13,kind=$14 WHERE id=$1`, args...)); err != nil {
+		return err
+	}
+	if err = setTypeGroups(ctx, tx, id, in); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE equipment_models SET name=$2 WHERE type_id=$1 AND standard AND name<>$2", id, StandardModelName(in.Name)); err != nil {

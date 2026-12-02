@@ -104,11 +104,13 @@ type PriceTagStopper struct {
 }
 
 // PriceTagProduct is a catalogue product found for adding to the task; added is true while the product
-// is in the task and still to be printed.
+// is in the task and still to be printed; match is true when the query is its barcode or PLU (a scanned
+// weighed label included), not a part of its name or code.
 type PriceTagProduct struct {
 	ID      uuid.UUID `json:"id"`
 	Code    string    `json:"code"`
 	Name    string    `json:"name"`
 	Barcode string    `json:"barcode"`
 	Added   bool      `json:"added"`
+	Match   bool      `json:"match"`
 }

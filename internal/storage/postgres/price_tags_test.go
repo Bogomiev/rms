@@ -76,10 +76,10 @@ func TestPriceTagTaskForStore(t *testing.T) {
 	revalDoc, startDoc, endedDoc, badDoc := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	if err := s.UpsertProducts(ctx, []models.Product{
 		{ID: reval, Code: "001", Name: "Хлеб", MarkingType: "none"},
-		{ID: start, Code: "002", Name: "Икра", MarkingType: "none", IsWeight: true},
+		{ID: start, Code: "002", Name: "Икра", MarkingType: "none", IsWeight: true, Barcodes: []models.BarcodeInfo{{Barcode: "2_5432100000_", Unit: "кг", Ratio: 1, IsBase: true}}},
 		{ID: ended, Code: "003", Name: "Кальмар", MarkingType: "none"},
 		{ID: bad, Code: "004", Name: "Краб", MarkingType: "none"},
-		{ID: manual, Code: "005", Name: "Чай", MarkingType: "none", Barcodes: []models.BarcodeInfo{{Barcode: "4601234567893", Unit: "шт", Ratio: 1, IsBase: true}}},
+		{ID: manual, Code: "005", Name: "Чай", MarkingType: "none", Barcodes: []models.BarcodeInfo{{Barcode: "4601234567893", Unit: "шт", Ratio: 1, IsBase: true}, {Barcode: "3", Unit: "шт", Ratio: 1}}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -194,9 +194,17 @@ func TestPriceTagTaskForStore(t *testing.T) {
 	}
 
 	// Products are found by name, code or barcode; adding one twice adds a tag.
-	found, err := s.PriceTagProducts(ctx, tags, "4601234567893", 20)
-	if err != nil || len(found) != 1 || found[0].ID != manual || found[0].Added {
+	found, err := s.PriceTagProducts(ctx, tags, "4601234567893", []string{"4601234567893"}, 20)
+	if err != nil || len(found) != 1 || found[0].ID != manual || found[0].Added || !found[0].Match {
 		t.Fatal(found, err)
+	}
+	// A weighed product by the PLU of a scanned label (its 1C template).
+	if found, err = s.PriceTagProducts(ctx, tags, "2254321012343", []string{"2254321012343", "2_5432100000_", "54321"}, 20); err != nil || len(found) != 1 || found[0].ID != start || !found[0].Match {
+		t.Fatal("weighed label:", found, err)
+	}
+	// The products the query is a barcode of go first, then those found by name or code.
+	if found, err = s.PriceTagProducts(ctx, tags, "003", []string{"003", "2_0000300000_", "00003", "3"}, 20); err != nil || len(found) != 2 || found[0].ID != manual || !found[0].Match || found[1].ID != ended || found[1].Match {
+		t.Fatal("exact matches first:", found, err)
 	}
 	for range 2 {
 		if err = s.AddPriceTag(ctx, tags, manual, noon); err != nil {

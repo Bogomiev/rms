@@ -15,6 +15,7 @@ const (
 	maxShelves     = 50
 	maxInvNoLength = 40
 	maxPlaceLength = 100
+	maxNameLength  = 80
 )
 
 type Storage interface {
@@ -37,8 +38,9 @@ func storeID(v string) (string, bool) {
 func valid(in *models.StoreEquipmentInput) bool {
 	in.InvNo = strings.TrimSpace(in.InvNo)
 	in.Place = strings.TrimSpace(in.Place)
+	in.Name = strings.TrimSpace(in.Name)
 	return in.ModelID > 0 && (in.Shelves == nil || *in.Shelves >= 1 && *in.Shelves <= maxShelves) &&
-		utf8.RuneCountInString(in.InvNo) <= maxInvNoLength && utf8.RuneCountInString(in.Place) <= maxPlaceLength
+		utf8.RuneCountInString(in.InvNo) <= maxInvNoLength && utf8.RuneCountInString(in.Place) <= maxPlaceLength && utf8.RuneCountInString(in.Name) <= maxNameLength
 }
 
 func (s *Service) EquipmentStores(ctx context.Context) ([]models.EquipmentStore, error) {

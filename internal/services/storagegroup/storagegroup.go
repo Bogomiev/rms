@@ -44,13 +44,28 @@ func validTemp(v float64) bool {
 func valid(in *models.StorageGroupInput) bool {
 	in.Name = strings.TrimSpace(in.Name)
 	in.Note = strings.TrimSpace(in.Note)
-	if in.Name == "" || utf8.RuneCountInString(in.Name) > maxNameLength || utf8.RuneCountInString(in.Note) > maxNoteLength || !Icons[in.Icon] || in.DefaultTypeID != nil && *in.DefaultTypeID <= 0 {
+	if in.Name == "" || utf8.RuneCountInString(in.Name) > maxNameLength || utf8.RuneCountInString(in.Note) > maxNoteLength || !Icons[in.Icon] || in.DefaultTypeID != nil && *in.DefaultTypeID <= 0 || !validIDs(in.TypeIDs) {
 		return false
 	}
 	if in.TempMin == nil || in.TempMax == nil {
 		return in.TempMin == nil && in.TempMax == nil
 	}
 	return validTemp(*in.TempMin) && validTemp(*in.TempMax) && *in.TempMin <= *in.TempMax
+}
+
+// validIDs accepts no list or a list of positive ids, each once.
+func validIDs(ids *[]int64) bool {
+	if ids == nil {
+		return true
+	}
+	seen := make(map[int64]bool, len(*ids))
+	for _, id := range *ids {
+		if id <= 0 || seen[id] {
+			return false
+		}
+		seen[id] = true
+	}
+	return true
 }
 
 func (s *Service) StorageGroups(ctx context.Context) ([]models.StorageGroup, error) {
