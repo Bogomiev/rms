@@ -24,6 +24,8 @@ const (
 
 var (
 	classes = map[string]bool{"cool": true, "low": true, "frz": true, "none": true}
+	// Kinds are the classes of equipment: trade (holds products), it, furniture, engineering, other.
+	kinds = map[string]bool{"trade": true, "it": true, "furniture": true, "engineering": true, "other": true}
 	// Colors are the keys of the palette of the management page.
 	colors = map[string]bool{"teal": true, "blue": true, "purple": true, "pink": true, "green": true, "yellow": true, "brown": true, "orange": true, "red": true, "gray": true}
 )
@@ -58,10 +60,36 @@ func valid(in *models.EquipmentTypeInput) bool {
 		utf8.RuneCountInString(in.Hint) > maxHintLength || !classes[in.Class] || !colors[in.Color] || in.Frames < 1 || in.Frames > maxFrames {
 		return false
 	}
+	// No kind (a page of an older version) is trade equipment, as every type was before the kinds.
+	if in.Kind == "" {
+		in.Kind = "trade"
+	}
+	if !kinds[in.Kind] || !validIDs(in.GroupIDs) {
+		return false
+	}
+	// Only trade equipment has a temperature mode and storage groups.
+	if in.Kind != "trade" && (in.Class != "none" || in.GroupIDs != nil && len(*in.GroupIDs) > 0) {
+		return false
+	}
 	if in.Class == "none" {
 		return in.Mode == nil
 	}
 	return in.Mode != nil && validMode(*in.Mode)
+}
+
+// validIDs accepts no list or a list of positive ids, each once.
+func validIDs(ids *[]int64) bool {
+	if ids == nil {
+		return true
+	}
+	seen := make(map[int64]bool, len(*ids))
+	for _, id := range *ids {
+		if id <= 0 || seen[id] {
+			return false
+		}
+		seen[id] = true
+	}
+	return true
 }
 
 func (s *Service) EquipmentTypes(ctx context.Context) ([]models.EquipmentType, error) {
@@ -76,7 +104,7 @@ func (s *Service) AddEquipmentType(ctx context.Context, in models.EquipmentTypeI
 	if e != nil {
 		return models.EquipmentType{}, services.PersonnelError(e)
 	}
-	return models.EquipmentType{ID: id, Name: in.Name, Class: in.Class, Mode: in.Mode, Code: in.Code, Color: in.Color, Frames: in.Frames, Hint: in.Hint}, nil
+	return models.EquipmentType{ID: id, Name: in.Name, Kind: in.Kind, Class: in.Class, Mode: in.Mode, Code: in.Code, Color: in.Color, Frames: in.Frames, Hint: in.Hint}, nil
 }
 func (s *Service) SaveEquipmentType(ctx context.Context, id int64, in models.EquipmentTypeInput) error {
 	if id <= 0 || !valid(&in) {

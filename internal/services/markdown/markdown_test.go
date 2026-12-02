@@ -61,16 +61,16 @@ func (o *objects) Open(_ context.Context, key string) (io.ReadCloser, error) {
 const store = "018E166F-4220-11F1-95F7-00155D1A2B22"
 
 func TestBarcodes(t *testing.T) {
-	codes, weight := barcodeCandidates("2210234012344")
+	codes, weight := services.BarcodeCandidates("2210234012344")
 	if strings.Join(codes, ",") != "2210234012344,2_1023400000_,10234,10234" || weight != 1.234 {
 		t.Fatalf("weighed: %v %v", codes, weight)
 	}
-	if codes, _ = barcodeCandidates("2200012012345"); codes[3] != "12" {
+	if codes, _ = services.BarcodeCandidates("2200012012345"); codes[3] != "12" {
 		t.Fatalf("PLU without zeros: %v", codes)
 	}
 	// A wrong check digit or another length is an ordinary barcode.
 	for _, code := range []string{"2210234012343", "4607001000011", "221023401234"} {
-		if codes, weight = barcodeCandidates(code); len(codes) != 1 || weight != 0 {
+		if codes, weight = services.BarcodeCandidates(code); len(codes) != 1 || weight != 0 {
 			t.Fatalf("%s: %v %v", code, codes, weight)
 		}
 	}

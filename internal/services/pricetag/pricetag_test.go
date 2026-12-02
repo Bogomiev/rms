@@ -27,7 +27,7 @@ func (s *stub) SetPriceTagsPrinted(context.Context, int64, []int64, int64, time.
 	s.calls++
 	return "in_progress", s.err
 }
-func (s *stub) PriceTagProducts(context.Context, int64, string, int) ([]models.PriceTagProduct, error) {
+func (s *stub) PriceTagProducts(context.Context, int64, string, []string, int) ([]models.PriceTagProduct, error) {
 	s.calls++
 	return nil, s.err
 }

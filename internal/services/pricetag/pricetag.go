@@ -22,7 +22,7 @@ type Storage interface {
 	SetPriceTag(context.Context, int64, int64, models.PriceTagItemInput) error
 	DeletePriceTag(context.Context, int64, int64, int64) (string, error)
 	SetPriceTagsPrinted(context.Context, int64, []int64, int64, time.Time) (string, error)
-	PriceTagProducts(context.Context, int64, string, int) ([]models.PriceTagProduct, error)
+	PriceTagProducts(context.Context, int64, string, []string, int) ([]models.PriceTagProduct, error)
 	PriceTagProduct(context.Context, string, uuid.UUID, time.Time) (models.PriceTagProductState, error)
 	AddPriceTagProduct(context.Context, string, uuid.UUID, time.Time) (models.PriceTagProductState, error)
 }
@@ -88,13 +88,14 @@ func (s *Service) Printed(ctx context.Context, id int64, in models.PriceTagPrint
 	return status, services.PersonnelError(e)
 }
 
-// Products finds products to add by name, code or barcode; the query needs at least 2 characters.
+// Products finds products to add by name, code, barcode or PLU (a scanned weighed label is looked up by its
+// PLU); the products the query is a barcode or PLU of go first. The query needs at least 2 characters.
 func (s *Service) Products(ctx context.Context, id int64, query string) ([]models.PriceTagProduct, error) {
 	query = strings.TrimSpace(query)
 	if id <= 0 || utf8.RuneCountInString(query) < 2 || len(query) > 255 {
 		return nil, services.ErrInvalid
 	}
-	v, e := s.storage.PriceTagProducts(ctx, id, query, 20)
+	v, e := s.storage.PriceTagProducts(ctx, id, query, services.SearchBarcodes(query), 20)
 	return v, services.PersonnelError(e)
 }
 

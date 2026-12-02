@@ -12,13 +12,15 @@ type TemperatureMode struct {
 	Delay   int      `json:"delay"`
 }
 
-// EquipmentType is a type of store equipment. Class is cool, low, frz or none; a type of class none has no
-// temperature mode (Mode is nil). Code (up to 3 characters) marks the type on the plan, empty — its number
+// EquipmentType is a type of store equipment. Kind is its class: trade (торговое — holds products), it, furniture,
+// engineering or other; only trade types have a temperature mode and storage groups. Class is the temperature class:
+// cool, low, frz or none; a type of class none has no temperature mode (Mode is nil). Code (up to 3 characters) marks the type on the plan, empty — its number
 // within its storage group; Color is a key of the palette of the page. Frames and Hint are the rules of
 // shooting the equipment with the bot.
 type EquipmentType struct {
 	ID     int64            `json:"id"`
 	Name   string           `json:"name"`
+	Kind   string           `json:"kind"`
 	Class  string           `json:"class"`
 	Mode   *TemperatureMode `json:"mode"`
 	Code   string           `json:"code"`
@@ -26,14 +28,19 @@ type EquipmentType struct {
 	Frames int              `json:"frames"`
 	Hint   string           `json:"hint"`
 }
+
+// EquipmentTypeInput is a type to save. GroupIDs are the storage groups the type is allowed for (nil — keep them);
+// a type that is not trade equipment has none.
 type EquipmentTypeInput struct {
-	Name   string           `json:"name"`
-	Class  string           `json:"class"`
-	Mode   *TemperatureMode `json:"mode"`
-	Code   string           `json:"code"`
-	Color  string           `json:"color"`
-	Frames int              `json:"frames"`
-	Hint   string           `json:"hint"`
+	Name     string           `json:"name"`
+	Kind     string           `json:"kind"`
+	GroupIDs *[]int64         `json:"group_ids"`
+	Class    string           `json:"class"`
+	Mode     *TemperatureMode `json:"mode"`
+	Code     string           `json:"code"`
+	Color    string           `json:"color"`
+	Frames   int              `json:"frames"`
+	Hint     string           `json:"hint"`
 }
 
 // EquipmentModel is a model of store equipment. It belongs to a type and by default takes its temperature mode;

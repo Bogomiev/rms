@@ -75,7 +75,7 @@ func TestStoreEquipment(t *testing.T) {
 	}
 
 	// A unit changes its model within its type only.
-	if err = s.SaveStoreEquipment(ctx, b.ID, models.StoreEquipmentInput{ModelID: fridge.ID, InvNo: "ОС-2", Place: "Вход"}); err != nil {
+	if err = s.SaveStoreEquipment(ctx, b.ID, models.StoreEquipmentInput{ModelID: fridge.ID, Name: "Шкаф у входа", InvNo: "ОС-2", Place: "Вход"}); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.SaveStoreEquipment(ctx, b.ID, models.StoreEquipmentInput{ModelID: freezer.ID}); !errors.Is(err, storage.ErrInvalid) {
@@ -85,7 +85,7 @@ func TestStoreEquipment(t *testing.T) {
 		t.Fatalf("unknown unit: %v", err)
 	}
 	units, _ = s.StoreEquipment(ctx, store)
-	if units[0].ModelID != fridge.ID || units[0].InvNo != "ОС-2" || units[0].Place != "Вход" || units[0].No != 2 {
+	if units[0].ModelID != fridge.ID || units[0].Name != "Шкаф у входа" || units[0].InvNo != "ОС-2" || units[0].Place != "Вход" || units[0].No != 2 {
 		t.Fatalf("saved: %+v", units[0])
 	}
 

@@ -99,33 +99,6 @@ func (s *Service) ApproveDue(ctx context.Context) (int64, error) {
 	return s.storage.ApproveDueMarkdowns(ctx, AutoApproveAfter, AutoDiscount, s.timezone)
 }
 
-// barcodeCandidates are the barcodes to look a scanned code up by. A weighed barcode — EAN-13 starting with 2
-// with a valid check digit: 2X PPPPP WWWWW C — is looked up by itself, the 1C template 2_PPPPP00000_ and the PLU
-// (with and without leading zeros), and carries the weight in kg (as the store screens parse it).
-func barcodeCandidates(code string) ([]string, float64) {
-	if len(code) == 13 && code[0] == '2' && strings.Trim(code, "0123456789") == "" && validEAN13(code) {
-		plu := code[2:7]
-		grams, _ := strconv.Atoi(code[7:12])
-		short := strings.TrimLeft(plu, "0")
-		if short == "" {
-			short = "0"
-		}
-		return []string{code, "2_" + plu + "00000_", plu, short}, float64(grams) / 1000
-	}
-	return []string{code}, 0
-}
-func validEAN13(code string) bool {
-	sum := 0
-	for i := 0; i < 12; i++ {
-		d := int(code[i] - '0')
-		if i%2 == 1 {
-			d *= 3
-		}
-		sum += d
-	}
-	return (10-sum%10)%10 == int(code[12]-'0')
-}
-
 // Product finds a product by a scanned barcode with the quantity the scan adds: the weight of a weighed barcode,
 // 1 for a piece product, 0 for a weighed product scanned by another barcode (the weight is entered by hand).
 func (s *Service) Product(ctx context.Context, store, barcode string) (models.MarkdownProduct, error) {
@@ -134,7 +107,7 @@ func (s *Service) Product(ctx context.Context, store, barcode string) (models.Ma
 	if !ok || barcode == "" || len(barcode) > maxBarcodeChars {
 		return models.MarkdownProduct{}, services.ErrInvalid
 	}
-	codes, weight := barcodeCandidates(barcode)
+	codes, weight := services.BarcodeCandidates(barcode)
 	v, found, e := s.storage.MarkdownProduct(ctx, id, codes, s.timezone)
 	if e != nil {
 		return v, services.PersonnelError(e)

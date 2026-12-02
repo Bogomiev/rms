@@ -13,13 +13,14 @@ type EquipmentStore struct {
 
 // StoreEquipment is a unit of equipment in a store: a model of a type, numbered among the units of the type in
 // the store (the code is the code of the type and the number). Shelves is null when the unit has as many shelves
-// as its model.
+// as its model; Name is the name of the unit (empty — the name of its model).
 type StoreEquipment struct {
 	ID      int64  `json:"id"`
 	StoreID string `json:"store_id"`
 	TypeID  int64  `json:"type_id"`
 	ModelID int64  `json:"model_id"`
 	No      int    `json:"no"`
+	Name    string `json:"name"`
 	Shelves *int   `json:"shelves"`
 	InvNo   string `json:"inv_no"`
 	Place   string `json:"place"`
@@ -30,6 +31,7 @@ type StoreEquipment struct {
 type StoreEquipmentInput struct {
 	StoreID string `json:"store_id"`
 	ModelID int64  `json:"model_id"`
+	Name    string `json:"name"`
 	Shelves *int   `json:"shelves"`
 	InvNo   string `json:"inv_no"`
 	Place   string `json:"place"`
