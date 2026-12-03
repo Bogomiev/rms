@@ -169,7 +169,7 @@ func (s *Storage) GenerateSalesPlan(ctx context.Context, in models.SalesPlanGene
 		return 0, 0, storage.ErrConflict
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT store_id::text,amount FROM sales_plans WHERE year=$1 AND month=$2 AND amount IS NOT NULL
- AND (cardinality($3::uuid[])=0 OR store_id=ANY($3::uuid[])) ORDER BY store_id`, in.BaseYear, in.BaseMonth, pq.Array(in.Stores))
+ AND (cardinality($3::uuid[])=0 OR store_id=ANY($3::uuid[])) AND store_id NOT IN `+closedStoreIDs+` ORDER BY store_id`, in.BaseYear, in.BaseMonth, pq.Array(in.Stores))
 	if err != nil {
 		return 0, 0, personnelError(err)
 	}

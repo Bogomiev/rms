@@ -33,6 +33,8 @@ func TestModelValidation(t *testing.T) {
 		with(func(v *models.EquipmentModelInput) { v.Doors = -1 }),
 		with(func(v *models.EquipmentModelInput) { v.Shelves = 51 }),
 		with(func(v *models.EquipmentModelInput) { v.Height = n(0) }),
+		with(func(v *models.EquipmentModelInput) { v.Volume = n(0) }),
+		with(func(v *models.EquipmentModelInput) { v.Volume = n(100001) }),
 		with(func(v *models.EquipmentModelInput) { v.PassLo = f(1) }),
 		with(func(v *models.EquipmentModelInput) { v.PassLo, v.PassHi = f(10), f(1) }),
 		with(func(v *models.EquipmentModelInput) { v.Mode = &models.TemperatureMode{Set: 9, Lo: 0, Hi: 4} }),

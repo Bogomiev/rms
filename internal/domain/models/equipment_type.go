@@ -58,6 +58,7 @@ type EquipmentModel struct {
 	Width        *int             `json:"width_mm"`
 	Depth        *int             `json:"depth_mm"`
 	Height       *int             `json:"height_mm"`
+	Volume       *int             `json:"volume_l"`
 	PassLo       *float64         `json:"pass_lo"`
 	PassHi       *float64         `json:"pass_hi"`
 	Mode         *TemperatureMode `json:"mode"`
@@ -73,6 +74,7 @@ type EquipmentModelInput struct {
 	Width        *int             `json:"width_mm"`
 	Depth        *int             `json:"depth_mm"`
 	Height       *int             `json:"height_mm"`
+	Volume       *int             `json:"volume_l"`
 	PassLo       *float64         `json:"pass_lo"`
 	PassHi       *float64         `json:"pass_hi"`
 	Mode         *TemperatureMode `json:"mode"`

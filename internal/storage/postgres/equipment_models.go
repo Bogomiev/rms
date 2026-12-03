@@ -10,7 +10,7 @@ import (
 )
 
 func (s *Storage) EquipmentModels(ctx context.Context) ([]models.EquipmentModel, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,type_id,name,standard,manufacturer,doors,shelves,width_mm,depth_mm,height_mm,pass_lo::float8,pass_hi::float8,
+	rows, err := s.db.QueryContext(ctx, `SELECT id,type_id,name,standard,manufacturer,doors,shelves,width_mm,depth_mm,height_mm,volume_l,pass_lo::float8,pass_hi::float8,
  temp_set::float8,temp_lo::float8,temp_hi::float8,alarm_lo::float8,alarm_hi::float8,alarm_delay FROM equipment_models ORDER BY type_id,NOT standard,lower(name),id`)
 	if err != nil {
 		return nil, err
@@ -22,7 +22,7 @@ func (s *Storage) EquipmentModels(ctx context.Context) ([]models.EquipmentModel,
 		var set, lo, hi sql.NullFloat64
 		var delay sql.NullInt64
 		var alarmLo, alarmHi *float64
-		if err = rows.Scan(&v.ID, &v.TypeID, &v.Name, &v.Standard, &v.Manufacturer, &v.Doors, &v.Shelves, &v.Width, &v.Depth, &v.Height, &v.PassLo, &v.PassHi,
+		if err = rows.Scan(&v.ID, &v.TypeID, &v.Name, &v.Standard, &v.Manufacturer, &v.Doors, &v.Shelves, &v.Width, &v.Depth, &v.Height, &v.Volume, &v.PassLo, &v.PassHi,
 			&set, &lo, &hi, &alarmLo, &alarmHi, &delay); err != nil {
 			return nil, err
 		}
@@ -48,7 +48,7 @@ func modelTypeAllows(ctx context.Context, q interface {
 }
 func modelValues(in models.EquipmentModelInput) []any {
 	args := []any{in.TypeID, in.Name, in.Manufacturer, in.Doors, in.Shelves, in.Width, in.Depth, in.Height, in.PassLo, in.PassHi}
-	return append(args, modeValues(in.Mode)...)
+	return append(append(args, modeValues(in.Mode)...), in.Volume)
 }
 func (s *Storage) AddEquipmentModel(ctx context.Context, in models.EquipmentModelInput) (int64, error) {
 	if err := modelTypeAllows(ctx, s.db, in); err != nil {
@@ -56,7 +56,7 @@ func (s *Storage) AddEquipmentModel(ctx context.Context, in models.EquipmentMode
 	}
 	var id int64
 	err := s.db.QueryRowContext(ctx, `INSERT INTO equipment_models(type_id,name,manufacturer,doors,shelves,width_mm,depth_mm,height_mm,pass_lo,pass_hi,
- temp_set,temp_lo,temp_hi,alarm_lo,alarm_hi,alarm_delay) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`, modelValues(in)...).Scan(&id)
+ temp_set,temp_lo,temp_hi,alarm_lo,alarm_hi,alarm_delay,volume_l) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`, modelValues(in)...).Scan(&id)
 	return id, personnelError(err)
 }
 
@@ -74,7 +74,7 @@ func (s *Storage) SaveEquipmentModel(ctx context.Context, id int64, in models.Eq
 		return storage.ErrInvalid
 	}
 	return affected(s.db.ExecContext(ctx, `UPDATE equipment_models SET type_id=$2,name=$3,manufacturer=$4,doors=$5,shelves=$6,width_mm=$7,depth_mm=$8,height_mm=$9,
- pass_lo=$10,pass_hi=$11,temp_set=$12,temp_lo=$13,temp_hi=$14,alarm_lo=$15,alarm_hi=$16,alarm_delay=$17 WHERE id=$1`, append([]any{id}, modelValues(in)...)...))
+ pass_lo=$10,pass_hi=$11,temp_set=$12,temp_lo=$13,temp_hi=$14,alarm_lo=$15,alarm_hi=$16,alarm_delay=$17,volume_l=$18 WHERE id=$1`, append([]any{id}, modelValues(in)...)...))
 }
 
 // DeleteEquipmentModel deletes a model; the standard model goes only with its type (a conflict).
