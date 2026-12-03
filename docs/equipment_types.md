@@ -47,7 +47,7 @@
 таблица `equipment_models`; миграция создаёт 10 моделей из прототипа — Polair, Briskly, Снеж, Carboma и др.).
 
 - `type_id`, `name` (до 80 символов, без учёта регистра уникально), `manufacturer` (до 60), `doors` (0–20),
-  `shelves` — полок или ярусов (0–50), габариты `width_mm` × `depth_mm` × `height_mm` (1–20000 мм, `null` —
+  `shelves` — полок или ярусов (0–50), внутренний объём `volume_l` (1–100000 л, `null` — неизвестен; миграция `030_equipment_volume.sql`), габариты `width_mm` × `depth_mm` × `height_mm` (1–20000 мм, `null` —
   неизвестно; на плане зала используются ширина и глубина).
 - У модели типа с охлаждением могут быть паспортный диапазон производителя `pass_lo…pass_hi` и свой режим
   `mode` (те же поля, что у типа; `null` — режим типа). У модели типа без охлаждения их нет; когда тип
@@ -61,6 +61,6 @@ HTTP API (только администратор):
 
 - `GET /equipment_models/` — все модели по типам, стандартная — первой.
 - `POST /equipment_models/`, `PUT /equipment_models/{id}` —
-  `{"type_id":1,"name":"Briskly 8","manufacturer":"Briskly","doors":1,"shelves":6,"width_mm":600,"depth_mm":640,"height_mm":1950,"pass_lo":1,"pass_hi":10,"mode":null}`.
+  `{"type_id":1,"name":"Briskly 8","manufacturer":"Briskly","doors":1,"shelves":6,"width_mm":600,"depth_mm":640,"height_mm":1950,"volume_l":700,"pass_lo":1,"pass_hi":10,"mode":null}`.
   Паспорт или режим у типа без охлаждения — 400, занятое имя — 409.
 - `DELETE /equipment_models/{id}` — стандартную модель удалить нельзя (409).

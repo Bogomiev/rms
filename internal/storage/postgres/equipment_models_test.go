@@ -35,12 +35,21 @@ func TestEquipmentModels(t *testing.T) {
 		t.Fatalf("order: %+v", list[0])
 	}
 
-	w, lo, hi := 600, -2.0, 8.0
-	in := models.EquipmentModelInput{TypeID: typeID["Холодильный шкаф"], Name: "Шкаф 600", Manufacturer: "Polair", Doors: 1, Shelves: 4, Width: &w, PassLo: &lo, PassHi: &hi,
+	w, volume, lo, hi := 600, 700, -2.0, 8.0
+	in := models.EquipmentModelInput{TypeID: typeID["Холодильный шкаф"], Name: "Шкаф 600", Manufacturer: "Polair", Doors: 1, Shelves: 4, Width: &w, Volume: &volume, PassLo: &lo, PassHi: &hi,
 		Mode: &models.TemperatureMode{Set: 3, Lo: 1, Hi: 5, Delay: 20}}
 	id, err := s.AddEquipmentModel(ctx, in)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The inner volume is kept with the model.
+	if list, err = s.EquipmentModels(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range list {
+		if v.ID == id && (v.Volume == nil || *v.Volume != 700) {
+			t.Fatalf("volume: %+v", v)
+		}
 	}
 	if _, err = s.AddEquipmentModel(ctx, models.EquipmentModelInput{TypeID: in.TypeID, Name: "шкаф 600"}); !errors.Is(err, storage.ErrConflict) {
 		t.Fatalf("duplicate name: %v", err)

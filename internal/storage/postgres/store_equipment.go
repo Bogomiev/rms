@@ -15,6 +15,7 @@ func (s *Storage) EquipmentStores(ctx context.Context) ([]models.EquipmentStore,
 	rows, err := s.db.QueryContext(ctx, `SELECT s.id::text,s.code,s.name,s.address,
  COALESCE(jsonb_object_agg(e.type_id,e.n) FILTER (WHERE e.type_id IS NOT NULL),'{}'::jsonb)::text
  FROM stores s LEFT JOIN (SELECT store_id,type_id,count(*) n FROM store_equipment GROUP BY store_id,type_id) e ON e.store_id=s.id
+ WHERE NOT `+closedStore("s")+`
  GROUP BY s.id ORDER BY s.code,s.id`)
 	if err != nil {
 		return nil, err

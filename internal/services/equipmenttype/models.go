@@ -30,12 +30,15 @@ type Models struct{ storage ModelStorage }
 
 func NewModels(s ModelStorage) *Models { return &Models{storage: s} }
 
+// maxVolume is the largest inner volume of a model, litres.
+const maxVolume = 100000
+
 func validDimension(v *int) bool { return v == nil || *v >= 1 && *v <= maxDimension }
 func validModel(in *models.EquipmentModelInput) bool {
 	in.Name = strings.TrimSpace(in.Name)
 	in.Manufacturer = strings.TrimSpace(in.Manufacturer)
 	if in.TypeID <= 0 || in.Name == "" || utf8.RuneCountInString(in.Name) > maxModelNameLength || utf8.RuneCountInString(in.Manufacturer) > maxManufacturerLength ||
-		in.Doors < 0 || in.Doors > maxDoors || in.Shelves < 0 || in.Shelves > maxShelves || !validDimension(in.Width) || !validDimension(in.Depth) || !validDimension(in.Height) {
+		in.Doors < 0 || in.Doors > maxDoors || in.Shelves < 0 || in.Shelves > maxShelves || !validDimension(in.Width) || !validDimension(in.Depth) || !validDimension(in.Height) || in.Volume != nil && (*in.Volume < 1 || *in.Volume > maxVolume) {
 		return false
 	}
 	if (in.PassLo == nil) != (in.PassHi == nil) || in.PassLo != nil && (!validTemp(*in.PassLo) || !validTemp(*in.PassHi) || *in.PassLo >= *in.PassHi) {
@@ -57,7 +60,7 @@ func (s *Models) AddEquipmentModel(ctx context.Context, in models.EquipmentModel
 		return models.EquipmentModel{}, services.PersonnelError(e)
 	}
 	return models.EquipmentModel{ID: id, TypeID: in.TypeID, Name: in.Name, Manufacturer: in.Manufacturer, Doors: in.Doors, Shelves: in.Shelves,
-		Width: in.Width, Depth: in.Depth, Height: in.Height, PassLo: in.PassLo, PassHi: in.PassHi, Mode: in.Mode}, nil
+		Width: in.Width, Depth: in.Depth, Height: in.Height, Volume: in.Volume, PassLo: in.PassLo, PassHi: in.PassHi, Mode: in.Mode}, nil
 }
 func (s *Models) SaveEquipmentModel(ctx context.Context, id int64, in models.EquipmentModelInput) error {
 	if id <= 0 || !validModel(&in) {

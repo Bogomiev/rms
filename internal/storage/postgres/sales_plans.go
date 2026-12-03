@@ -42,7 +42,7 @@ func (s *Storage) SalesPlanYear(ctx context.Context, year int, tz string) (model
 	if err := s.db.QueryRowContext(ctx, "SELECT to_char("+salesNow("$1")+",'YYYY-MM-DD')", tz).Scan(&out.Current); err != nil {
 		return out, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id::text,code,name FROM stores ORDER BY NULLIF(substring(name from '^[0-9]+'),'')::bigint NULLS LAST,name`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id::text,code,name FROM stores s WHERE NOT `+closedStore("s")+` ORDER BY NULLIF(substring(name from '^[0-9]+'),'')::bigint NULLS LAST,name`)
 	if err != nil {
 		return out, err
 	}
@@ -77,7 +77,7 @@ func (s *Storage) SalesPlanYear(ctx context.Context, year int, tz string) (model
 	}
 	rows, err = s.db.QueryContext(ctx, `SELECT p.store_id::text,p.month,p.amount,p.file_amount,COALESCE(u.name,''),COALESCE(to_char(p.edited_at,'YYYY-MM-DD"T"HH24:MI:SS'),''),p.periods,COALESCE(d.method,'')
  FROM sales_plans p LEFT JOIN users u ON u.id=p.edited_by LEFT JOIN sales_plan_days d ON d.year=p.year AND d.month=p.month AND d.store_id=p.store_id
- WHERE p.year=$1 ORDER BY p.month,p.store_id`, year)
+ WHERE p.year=$1 AND p.store_id NOT IN `+closedStoreIDs+` ORDER BY p.month,p.store_id`, year)
 	if err != nil {
 		return out, err
 	}
@@ -281,7 +281,7 @@ func (s *Storage) SalesPlanDays(ctx context.Context, year, month int, tz string)
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT p.store_id::text,p.amount,p.periods,d.weights,COALESCE(d.method,'') FROM sales_plans p
  LEFT JOIN sales_plan_days d ON d.year=p.year AND d.month=p.month AND d.store_id=p.store_id
- WHERE p.year=$1 AND p.month=$2 AND p.amount IS NOT NULL`, year, month)
+ WHERE p.year=$1 AND p.month=$2 AND p.amount IS NOT NULL AND p.store_id NOT IN `+closedStoreIDs, year, month)
 	if err != nil {
 		return out, err
 	}
@@ -312,9 +312,9 @@ func (s *Storage) SalesPlanDays(ctx context.Context, year, month int, tz string)
 		retail bool
 	}{
 		{`SELECT store_id::text,extract(day FROM date)::int,sum(amount)::float8 FROM receipts
- WHERE date>=$1::date AND date<$2::date AND store_id IS NOT NULL GROUP BY 1,2`, true},
+ WHERE date>=$1::date AND date<$2::date AND store_id IS NOT NULL AND store_id NOT IN ` + closedStoreIDs + ` GROUP BY 1,2`, true},
 		{`SELECT store_id::text,extract(day FROM delivery_date)::int,sum(amount)::float8 FROM ecom_orders
- WHERE delivery_date>=$1::date AND delivery_date<$2::date AND store_id IS NOT NULL AND ` + ecomSale + ` GROUP BY 1,2`, false},
+ WHERE delivery_date>=$1::date AND delivery_date<$2::date AND store_id IS NOT NULL AND store_id NOT IN ` + closedStoreIDs + ` AND ` + ecomSale + ` GROUP BY 1,2`, false},
 	} {
 		rows, err := s.db.QueryContext(ctx, q.sql, from, to)
 		if err != nil {
