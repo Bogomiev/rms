@@ -97,6 +97,17 @@ func (s *Service) MarketplaceData(ctx context.Context) (models.MarketplaceRespon
 		return result, err
 	}
 }
+
+// CachedMarketplaceData returns reference data without contacting 1C.
+func (s *Service) CachedMarketplaceData() (models.MarketplaceResponse, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cached.Data == nil {
+		return models.MarketplaceResponse{}, false
+	}
+	return cloneResponse(s.cached), true
+}
+
 func cloneResponse(src models.MarketplaceResponse) models.MarketplaceResponse {
 	dst := src
 	dst.Messages = append([]string{}, src.Messages...)

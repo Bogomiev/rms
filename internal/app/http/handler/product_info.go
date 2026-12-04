@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 	"net/http"
 	"rms/internal/domain/models"
+	"strings"
 )
 
 type MarketplaceService interface {
@@ -46,7 +47,19 @@ func (h *Handler) ProductInfo(w http.ResponseWriter, r *http.Request) {
 		writeProductInfoError(w, r, "invalid store_id")
 		return
 	}
-	f := models.ProductFilter{Code: r.URL.Query().Get("code"), Name: r.URL.Query().Get("name")}
+	q := r.URL.Query()
+	f := models.ProductFilter{Code: q.Get("code"), Name: q.Get("name"), Query: strings.TrimSpace(q.Get("q")), RMSOnly: q.Has("q")}
+	if f.RMSOnly {
+		if f.Query == "" || strings.ContainsRune(f.Query, 0) || q.Has("product_id") || q.Has("code") || q.Has("name") {
+			writeProductInfoError(w, r, "invalid search query")
+			return
+		}
+		for _, barcode := range q["barcode"] {
+			if barcode != "" && !strings.ContainsRune(barcode, 0) {
+				f.Barcodes = append(f.Barcodes, barcode)
+			}
+		}
+	}
 	if r.URL.Query().Has("product_id") {
 		value := r.URL.Query().Get("product_id")
 		id, err := uuid.Parse(value)

@@ -28,7 +28,7 @@ func (m infoMarketplace) MarketplaceData(context.Context) (models.MarketplaceRes
 func TestProductInfoAndSearch(t *testing.T) {
 	s := authTestStorage(t)
 	ctx := context.Background()
-	products := make([]models.Product, 12)
+	products := make([]models.Product, 102)
 	for i := range products {
 		products[i] = models.Product{ID: uuid.New(), Code: fmt.Sprintf("%03d", i), Name: "Начало Икра конец", Images: []models.ProductImage{{URL: "image"}}, Barcodes: []models.BarcodeInfo{{Barcode: "123", Unit: "pc", Ratio: 1}}}
 	}
@@ -42,8 +42,14 @@ func TestProductInfoAndSearch(t *testing.T) {
 	}{
 		{models.ProductFilter{ID: &products[0].ID, Code: products[1].Code, Name: "Икра"}, 1},
 		{models.ProductFilter{Code: products[0].Code, Name: "Икра"}, 1},
-		{models.ProductFilter{Name: "икра"}, 11},
+		{models.ProductFilter{Name: "икра"}, 101},
 		{models.ProductFilter{Name: "%_"}, 1},
+		{models.ProductFilter{Query: "КОНЕЦ икра начало"}, 101},
+		{models.ProductFilter{Query: "Икра 001"}, 1},
+		{models.ProductFilter{Query: "000"}, 1},
+		{models.ProductFilter{Query: "123"}, 102},
+		{models.ProductFilter{Query: "unmatched", Barcodes: []string{"123"}}, 102},
+		{models.ProductFilter{Query: "%%%"}, 0},
 		{models.ProductFilter{Code: "missing", Name: "Икра"}, 0},
 	} {
 		got, err := s.SearchProducts(ctx, tc.f, 0)
@@ -74,7 +80,17 @@ func TestProductInfoAndSearch(t *testing.T) {
 	service := product.New(nil, s)
 	service.ConfigureInfo(s, infoMarketplace{types}, "Asia/Vladivostok")
 	service.ConfigureProductInfo(infoReceipts{})
-	got, err := service.ProductInfo(ctx, store.ID, models.ProductFilter{ID: &products[0].ID})
+	local := product.New(nil, s)
+	local.ConfigureInfo(s, nil, "Asia/Vladivostok")
+	got, err := local.ProductInfo(ctx, store.ID, models.ProductFilter{Query: "123", RMSOnly: true})
+	if err != nil || len(got) != 100 {
+		t.Fatalf("full-text limit: %d %v", len(got), err)
+	}
+	got, err = local.ProductInfo(ctx, store.ID, models.ProductFilter{Query: "000", RMSOnly: true})
+	if err != nil || len(got) != 1 || got[0].Price != "10" || got[0].Stock != "7.25" || got[0].SoldWeekQuantity != "" {
+		t.Fatalf("local info: %+v %v", got, err)
+	}
+	got, err = service.ProductInfo(ctx, store.ID, models.ProductFilter{ID: &products[0].ID})
 	if err != nil || len(got) != 1 {
 		t.Fatalf("info: %+v %v", got, err)
 	}
