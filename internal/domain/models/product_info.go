@@ -6,9 +6,12 @@ import (
 )
 
 type ProductFilter struct {
-	ID   *uuid.UUID
-	Code string
-	Name string
+	ID       *uuid.UUID
+	Code     string
+	Name     string
+	Query    string
+	Barcodes []string
+	RMSOnly  bool
 }
 type ProductValues struct {
 	PriceFrom            *string     `json:"price_from"`
@@ -27,10 +30,10 @@ type ProductValues struct {
 type ProductInfo struct {
 	Product
 	ProductValues
-	SoldYesterdayQuantity     json.Number `json:"sold_yesterday_quantity"`
-	SoldWeekQuantity          json.Number `json:"sold_week_quantity"`
-	ReceiptsYesterdayQuantity json.Number `json:"receipts_yesterday_quantity"`
-	ReceiptsWeekQuantity      json.Number `json:"receipts_week_quantity"`
+	SoldYesterdayQuantity     json.Number `json:"sold_yesterday_quantity,omitempty"`
+	SoldWeekQuantity          json.Number `json:"sold_week_quantity,omitempty"`
+	ReceiptsYesterdayQuantity json.Number `json:"receipts_yesterday_quantity,omitempty"`
+	ReceiptsWeekQuantity      json.Number `json:"receipts_week_quantity,omitempty"`
 	StockDays                 int64       `json:"stock_days"`
 	Receipts                  []Receipt   `json:"receipts"`
 }

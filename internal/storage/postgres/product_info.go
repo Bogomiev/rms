@@ -10,7 +10,7 @@ import (
 
 // Read all requested products' stock, current prices and price dates in one statement.
 func (s *Storage) ProductValues(ctx context.Context, store uuid.UUID, ids, types []uuid.UUID, timezone string) (map[uuid.UUID]models.ProductValues, error) {
-	if len(types) != 6 {
+	if len(types) != 0 && len(types) != 6 {
 		return nil, fmt.Errorf("six marketplace price types required")
 	}
 	products := make([]string, len(ids))
@@ -34,7 +34,11 @@ func (s *Storage) ProductValues(ctx context.Context, store uuid.UUID, ids, types
 		if i == 1 {
 			typ = "store.price_type_promo"
 		} else if i > 1 {
-			typ = fmt.Sprintf("$%d::uuid", i+2)
+			if len(types) == 0 {
+				typ = "NULL::uuid"
+			} else {
+				typ = fmt.Sprintf("$%d::uuid", i+2)
+			}
 		}
 		query += fmt.Sprintf(` LEFT JOIN LATERAL (SELECT price,period FROM prices WHERE product_id=wanted.id AND price_type=%s AND period <= (CURRENT_TIMESTAMP AT TIME ZONE $3) ORDER BY period DESC,doc_id DESC LIMIT 1) p%d ON true`, typ, i)
 	}

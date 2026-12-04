@@ -17,7 +17,11 @@ func (s *ProductService) ProductInfo(ctx context.Context, store uuid.UUID, f mod
 			s.logger.ErrorContext(ctx, "product_info failed", "stage", stage, "store_id", store, "error", err)
 		}
 	}()
-	products, err := s.info.SearchProducts(ctx, f, 10)
+	limit := 10
+	if f.RMSOnly {
+		limit = 100
+	}
+	products, err := s.info.SearchProducts(ctx, f, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -25,32 +29,39 @@ func (s *ProductService) ProductInfo(ctx context.Context, store uuid.UUID, f mod
 	if len(products) == 0 {
 		return result, nil
 	}
-	stage = "marketplace data"
-	market, err := s.marketplaces.MarketplaceData(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if market.ResultCode != 0 {
-		return nil, fmt.Errorf("marketplaces returned code %d", market.ResultCode)
-	}
-	types := make([]uuid.UUID, 0, 6)
-	for _, key := range []string{"Eshop", "Cooper", "Yandex_Eats"} {
-		var m struct {
-			PriceType uuid.UUID `json:"price_type"`
-			Promo     uuid.UUID `json:"price_type_promo"`
-		}
-		raw, ok := market.Data[key]
-		if !ok {
-			return nil, fmt.Errorf("missing marketplace %s", key)
-		}
-		if err = json.Unmarshal(raw, &m); err != nil {
-			return nil, fmt.Errorf("marketplace %s: %w", key, err)
-		}
-		types = append(types, m.PriceType, m.Promo)
-	}
 	ids := make([]uuid.UUID, len(products))
 	for i, p := range products {
 		ids[i] = p.ID
+	}
+	stage = "marketplace data"
+	var market models.MarketplaceResponse
+	var types []uuid.UUID
+	if f.RMSOnly {
+		if cache, ok := s.marketplaces.(interface {
+			CachedMarketplaceData() (models.MarketplaceResponse, bool)
+		}); ok {
+			if cached, ok := cache.CachedMarketplaceData(); ok {
+				// Store prices and stock remain available if reference data is incomplete.
+				types, _ = marketplacePriceTypes(cached)
+			}
+		}
+		stage = "product prices and stocks"
+		values, err := s.info.ProductValues(ctx, store, ids, types, s.timezone)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range products {
+			result = append(result, models.ProductInfo{Product: p, ProductValues: values[p.ID], Receipts: []models.Receipt{}})
+		}
+		return result, nil
+	}
+	market, err = s.marketplaces.MarketplaceData(ctx)
+	if err != nil {
+		return nil, err
+	}
+	types, err = marketplacePriceTypes(market)
+	if err != nil {
+		return nil, err
 	}
 	stage = "1C product info"
 	if s.onecInfo == nil {
@@ -128,6 +139,28 @@ func (s *ProductService) ProductInfo(ctx context.Context, store uuid.UUID, f mod
 		result = append(result, info)
 	}
 	return result, nil
+}
+
+func marketplacePriceTypes(market models.MarketplaceResponse) ([]uuid.UUID, error) {
+	if market.ResultCode != 0 {
+		return nil, fmt.Errorf("marketplaces returned code %d", market.ResultCode)
+	}
+	types := make([]uuid.UUID, 0, 6)
+	for _, key := range []string{"Eshop", "Cooper", "Yandex_Eats"} {
+		var m struct {
+			PriceType uuid.UUID `json:"price_type"`
+			Promo     uuid.UUID `json:"price_type_promo"`
+		}
+		raw, ok := market.Data[key]
+		if !ok {
+			return nil, fmt.Errorf("missing marketplace %s", key)
+		}
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return nil, fmt.Errorf("marketplace %s: %w", key, err)
+		}
+		types = append(types, m.PriceType, m.Promo)
+	}
+	return types, nil
 }
 
 // stockDays returns the number of full days covered by the current stock.

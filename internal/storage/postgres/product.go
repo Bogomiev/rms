@@ -11,6 +11,7 @@ import (
 	"rms/internal/domain/models"
 	"rms/internal/storage"
 	"strings"
+	"unicode/utf8"
 )
 
 const productColumns = "id,code,name,parent_id,marked,marking_type,is_weight,is_thermal_mode,created_at,updated_at,images"
@@ -106,6 +107,20 @@ func (s *Storage) SearchProducts(ctx context.Context, f models.ProductFilter, li
 	case f.ID != nil:
 		query += " WHERE id=$1"
 		args = append(args, *f.ID)
+	case f.Query != "":
+		// The UNION lets each field use its own index, then deduplicates product IDs.
+		query += ` WHERE id IN (
+    SELECT id FROM products WHERE code=$1
+    UNION SELECT id FROM products WHERE to_tsvector('simple', code || ' ' || name) @@ plainto_tsquery('simple', $1)
+    UNION SELECT product_id FROM product_barcodes WHERE barcode=ANY($2::text[])
+    UNION SELECT product_id FROM product_barcodes WHERE to_tsvector('simple', barcode) @@ plainto_tsquery('simple', $1)
+`
+		args = append(args, f.Query, pq.Array(append([]string{f.Query}, f.Barcodes...)))
+		if utf8.RuneCountInString(f.Query) >= 3 {
+			query += " UNION SELECT id FROM products WHERE name ILIKE $3"
+			args = append(args, "%"+escapeLike(f.Query)+"%")
+		}
+		query += ")"
 	case f.Code != "":
 		query += " WHERE code=$1"
 		args = append(args, f.Code)
