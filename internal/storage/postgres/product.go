@@ -110,20 +110,19 @@ func (s *Storage) SearchProducts(ctx context.Context, f models.ProductFilter, li
 	case f.Query != "":
 		// The UNION lets each field use its own index, then deduplicates product IDs.
 		query += ` WHERE id IN (
-    SELECT id FROM products WHERE code=$1
+    SELECT id FROM products WHERE code ILIKE $3
     UNION SELECT id FROM products WHERE to_tsvector('simple', code || ' ' || name) @@ plainto_tsquery('simple', $1)
     UNION SELECT product_id FROM product_barcodes WHERE barcode=ANY($2::text[])
     UNION SELECT product_id FROM product_barcodes WHERE to_tsvector('simple', barcode) @@ plainto_tsquery('simple', $1)
 `
-		args = append(args, f.Query, pq.Array(append([]string{f.Query}, f.Barcodes...)))
+		args = append(args, f.Query, pq.Array(append([]string{f.Query}, f.Barcodes...)), "%"+escapeLike(f.Query)+"%")
 		if utf8.RuneCountInString(f.Query) >= 3 {
 			query += " UNION SELECT id FROM products WHERE name ILIKE $3"
-			args = append(args, "%"+escapeLike(f.Query)+"%")
 		}
 		query += ")"
 	case f.Code != "":
-		query += " WHERE code=$1"
-		args = append(args, f.Code)
+		query += " WHERE code ILIKE $1"
+		args = append(args, "%"+escapeLike(f.Code)+"%")
 	case f.Name != "":
 		query += " WHERE name ILIKE $1"
 		args = append(args, "%"+escapeLike(f.Name)+"%")

@@ -33,6 +33,7 @@ func TestProductInfoAndSearch(t *testing.T) {
 		products[i] = models.Product{ID: uuid.New(), Code: fmt.Sprintf("%03d", i), Name: "Начало Икра конец", Images: []models.ProductImage{{URL: "image"}}, Barcodes: []models.BarcodeInfo{{Barcode: "123", Unit: "pc", Ratio: 1}}}
 	}
 	products[0].Name = "100%_товар"
+	products[101].Code = "AB-42%_XYZ"
 	if err := s.UpsertProducts(ctx, products); err != nil {
 		t.Fatal(err)
 	}
@@ -47,6 +48,10 @@ func TestProductInfoAndSearch(t *testing.T) {
 		{models.ProductFilter{Query: "КОНЕЦ икра начало"}, 101},
 		{models.ProductFilter{Query: "Икра 001"}, 1},
 		{models.ProductFilter{Query: "000"}, 1},
+		{models.ProductFilter{Query: "b-42"}, 1},
+		{models.ProductFilter{Code: "b-42"}, 1},
+		{models.ProductFilter{Query: "xy"}, 1},
+		{models.ProductFilter{Code: "%_"}, 1},
 		{models.ProductFilter{Query: "123"}, 102},
 		{models.ProductFilter{Query: "unmatched", Barcodes: []string{"123"}}, 102},
 		{models.ProductFilter{Query: "%%%"}, 0},
