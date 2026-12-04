@@ -79,7 +79,7 @@ func (s *Storage) StopperPositions(ctx context.Context, f models.StopperPosition
  )
  SELECT ps.doc_id,ps.product_id,COALESCE(p.code,''),COALESCE(p.name,''),COALESCE(p.is_thermal_mode,false),ps.stopper_id,
  to_char(ps.period_from,'YYYY-MM-DD'),to_char(ps.period_to,'YYYY-MM-DD'),to_char(ps.received,'YYYY-MM-DD'),ps.manual,
- (SELECT count(*) FROM stores cnt WHERE cnt.price_type_promo=ANY(ps.types) AND NOT `+closedStore("cnt")+`),
+ (SELECT count(*) FROM stores cnt WHERE cnt.price_type_promo=ANY(ps.types) AND NOT `+closedStore("cnt")+`),COALESCE(ps.types::text[],'{}'),
  (SELECT COALESCE(json_agg(json_build_object('store_id',st.id,'price',(r.price::numeric(30,2))::text,'promo_price',(pp.price::numeric(30,2))::text) ORDER BY o.n),'[]')
  FROM unnest($3::uuid[]) WITH ORDINALITY o(id,n) JOIN stores st ON st.id=o.id
  LEFT JOIN LATERAL (
@@ -104,7 +104,7 @@ func (s *Storage) StopperPositions(ctx context.Context, f models.StopperPosition
 		var doc uuid.NullUUID
 		var stopper sql.NullInt64
 		var prices []byte
-		if err = rows.Scan(&doc, &v.ProductID, &v.Code, &v.Name, &v.ThermalMode, &stopper, &v.From, &v.To, &v.Received, &v.Manual, &v.Stores, &prices); err != nil {
+		if err = rows.Scan(&doc, &v.ProductID, &v.Code, &v.Name, &v.ThermalMode, &stopper, &v.From, &v.To, &v.Received, &v.Manual, &v.Stores, (*pq.StringArray)(&v.Types), &prices); err != nil {
 			return nil, err
 		}
 		if doc.Valid {

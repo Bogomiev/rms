@@ -37,7 +37,7 @@ func TestStopperPositionsLifecycle(t *testing.T) {
 		t.Fatal(got, err)
 	}
 	v := got[0]
-	if *v.DocID != doc || v.Manual || v.Stores != 1 || v.StopperID != nil || v.From != "2026-11-01" || v.To == nil || *v.To != "2026-11-30" || v.Received != "2026-11-01" || len(v.Prices) != 1 || *v.Prices[0].Price != "1490.00" || *v.Prices[0].PromoPrice != "1190.00" {
+	if *v.DocID != doc || v.Manual || v.Stores != 1 || v.StopperID != nil || v.From != "2026-11-01" || v.To == nil || *v.To != "2026-11-30" || v.Received != "2026-11-01" || len(v.Types) != 1 || len(v.Prices) != 1 || *v.Prices[0].Price != "1490.00" || *v.Prices[0].PromoPrice != "1190.00" {
 		t.Fatalf("%+v", v)
 	}
 	id, err := s.AddStopper(ctx, models.StopperInput{Name: "Сезон", Color: "#1F5FBF"})
