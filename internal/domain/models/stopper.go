@@ -28,6 +28,8 @@ type StopperPositionKey struct {
 // StopperPosition is a promotional or manually added product with its stopper period.
 // To is nil for a period without an end. Stores counts stores whose promotional price type
 // the 1C document covers (0 for manual positions). Prices follow the requested store order.
+// Types of a StopperPosition are the promotional price types of its 1C document (empty for a manual one): the same
+// product promoted by other documents in other types is the same promotion in other stores.
 type StopperPosition struct {
 	DocID       *uuid.UUID     `json:"doc_id"`
 	ProductID   uuid.UUID      `json:"product_id"`
@@ -40,6 +42,7 @@ type StopperPosition struct {
 	Received    string         `json:"received"`
 	Manual      bool           `json:"manual"`
 	Stores      int64          `json:"stores"`
+	Types       []string       `json:"types"`
 	Prices      []StopperPrice `json:"prices"`
 }
 type StopperPrice struct {

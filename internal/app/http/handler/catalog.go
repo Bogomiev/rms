@@ -25,12 +25,15 @@ func (h *Handler) Products(w http.ResponseWriter, r *http.Request) {
 	render.JSON(w, r, data)
 }
 
+// storeData is a store of the catalog; PriceTypePromo is its promotional price type in 1C (the region of its
+// promotions: the stoppers management finds the same promotion in other regions by it).
 type storeData struct {
-	ID      uuid.UUID `json:"id"`
-	UID1C   uuid.UUID `json:"uid_1c"`
-	Code    string    `json:"code"`
-	Name    string    `json:"name"`
-	Address string    `json:"address"`
+	ID             uuid.UUID `json:"id"`
+	UID1C          uuid.UUID `json:"uid_1c"`
+	Code           string    `json:"code"`
+	Name           string    `json:"name"`
+	Address        string    `json:"address"`
+	PriceTypePromo uuid.UUID `json:"price_type_promo"`
 }
 type storesData struct {
 	Page       int         `json:"page"`
@@ -48,7 +51,7 @@ func (h *Handler) Stores(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]storeData, 0, len(data.Items))
 	for _, v := range data.Items {
-		items = append(items, storeData{ID: v.ID, UID1C: v.ID, Code: v.Code, Name: v.Name, Address: v.Address})
+		items = append(items, storeData{ID: v.ID, UID1C: v.ID, Code: v.Code, Name: v.Name, Address: v.Address, PriceTypePromo: v.PriceTypePromo})
 	}
 	render.JSON(w, r, storesData{Page: data.Page, PerPage: data.PerPage, TotalPages: data.TotalPages, TotalItems: data.TotalItems, Items: items})
 }

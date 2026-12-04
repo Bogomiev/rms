@@ -35,7 +35,7 @@ func TestCatalogResponses(t *testing.T) {
 	h.Configure(s, s, 0, 0)
 	for _, tc := range []struct{ route, want string }{
 		{"products", `[{"uid":"00000000-0000-0000-0000-000000000001","parent_id":"00000000-0000-0000-0000-000000000000","marked":false,"code":"001","name":"Product","markingType":"none","isWeight":false,"isThermalMode":false,"images":[{"url":"https://example.org/image.jpg","hash":"abc"}],"barcodes":[{"barcode":"123","unit":"pc","ratio":1,"isBase":true}]}]`},
-		{"stores", `{"page":1,"perPage":1,"totalPages":1,"totalItems":1,"items":[{"id":"00000000-0000-0000-0000-000000000002","code":"001","name":"Store","uid_1c":"00000000-0000-0000-0000-000000000002","address":"address"}]}`},
+		{"stores", `{"page":1,"perPage":1,"totalPages":1,"totalItems":1,"items":[{"id":"00000000-0000-0000-0000-000000000002","code":"001","name":"Store","uid_1c":"00000000-0000-0000-0000-000000000002","address":"address","price_type_promo":"00000000-0000-0000-0000-000000000000"}]}`},
 	} {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest("GET", "/"+tc.route, nil)
