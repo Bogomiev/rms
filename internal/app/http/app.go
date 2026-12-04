@@ -159,6 +159,8 @@ func New(cfg Config, deps Dependencies) *App {
 	})
 	// The sales of a store today and yesterday against the plan, for the dashboard widget (any signed-in user).
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/sales/store", handler.StoreSales)
+	// The rating of the stores of the network since the 1st, for the widget (any signed-in user).
+	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/sales/rating", handler.SalesRating)
 	// Markdowns: a store sends batches and finishes them (any signed-in user of the store); a batch is approved
 	// automatically 20 minutes after it is sent (the markdown_approve job).
 	router.Route("/markdowns", func(r chi.Router) {

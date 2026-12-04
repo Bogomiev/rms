@@ -33,15 +33,17 @@ type Storage interface {
 	SplitSalesPlan(context.Context, models.SalesPlanSplit, int64, string) error
 	GenerateSalesPlan(context.Context, models.SalesPlanGenerate, int64, string) (int64, int, error)
 	SalesWeekdays(context.Context, string) (models.SalesWeekdays, error)
+	SalesMonthData(context.Context, string) (models.SalesMonthData, error)
 }
 
 type Service struct {
 	storage Storage
 	tz      string
+	month   *monthCache
 }
 
 // New takes the timezone of the scheduler: the upload times and the day of the widget are in it.
-func New(s Storage, tz string) *Service { return &Service{storage: s, tz: tz} }
+func New(s Storage, tz string) *Service { return &Service{storage: s, tz: tz, month: &monthCache{}} }
 
 func validMonth(year, month int) bool {
 	return year >= minYear && year <= maxYear && month >= 1 && month <= 12
@@ -131,5 +133,13 @@ func (s *Service) StoreSales(ctx context.Context, store string) (models.StoreSal
 		return models.StoreSales{}, services.ErrInvalid
 	}
 	v, err := s.storage.StoreSales(ctx, store, s.tz)
-	return v, services.PersonnelError(err)
+	if err != nil {
+		return v, services.PersonnelError(err)
+	}
+	data, err := s.monthData(ctx)
+	if err != nil {
+		return v, err
+	}
+	v.Month = monthOf(data, store)
+	return v, nil
 }

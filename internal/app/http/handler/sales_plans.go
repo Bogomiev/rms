@@ -21,6 +21,7 @@ type SalesPlanService interface {
 	Split(context.Context, models.SalesPlanSplit, int64) error
 	Generate(context.Context, models.SalesPlanGenerate, int64) (int64, int, error)
 	Weekdays(context.Context) (models.SalesWeekdays, error)
+	Rating(context.Context, string) (models.SalesRating, error)
 }
 
 func (h *Handler) ConfigureSalesPlans(s SalesPlanService) { h.salesPlans = s }
@@ -156,6 +157,16 @@ func (h *Handler) EditSalesPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stopperResult(w, r, h.salesPlans.Edit(r.Context(), in, user))
+}
+
+// SalesRating is the rating of the network since the 1st by ?period=today (with today) or past (the days before).
+func (h *Handler) SalesRating(w http.ResponseWriter, r *http.Request) {
+	v, err := h.salesPlans.Rating(r.Context(), r.URL.Query().Get("period"))
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	resourceResponse(w, r, v)
 }
 
 // StoreSales is the dashboard widget of the store given by ?store_id=.

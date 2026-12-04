@@ -52,6 +52,10 @@ func (s *stub) GenerateSalesPlan(_ context.Context, in models.SalesPlanGenerate,
 	s.gen = in
 	return 3, 2, nil
 }
+func (s *stub) SalesMonthData(_ context.Context, tz string) (models.SalesMonthData, error) {
+	s.calls++
+	return models.SalesMonthData{}, nil
+}
 func (s *stub) SalesWeekdays(_ context.Context, tz string) (models.SalesWeekdays, error) {
 	s.calls++
 	s.tz = tz
