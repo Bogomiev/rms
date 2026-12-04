@@ -166,11 +166,13 @@ type StoreSalesDay struct {
 
 // StoreSales is the dashboard widget of a store: today and yesterday. Pace is the share of a day's retail sales
 // usually made by Now (from the last four weeks; nil: too little history); LastReceipt is the time of the last
-// receipt today ("" when there is none).
+// receipt today ("" when there is none); Month is the month to date and the place in the network (nil: a store closed
+// in 1C).
 type StoreSales struct {
 	Now         string        `json:"now"`
 	LastReceipt string        `json:"last_receipt"`
 	Pace        *float64      `json:"pace"`
 	Today       StoreSalesDay `json:"today"`
 	Yesterday   StoreSalesDay `json:"yesterday"`
+	Month       *SalesMonth   `json:"month"`
 }
