@@ -47,6 +47,7 @@ type Dependencies struct {
 	Units       hdlr.StoreEquipmentService
 	Markdowns   hdlr.MarkdownService
 	SalesPlans  hdlr.SalesPlanService
+	Territory   hdlr.TerritoryService
 	PriceTags   hdlr.PriceTagService
 	Prices      hdlr.PriceService
 	Stocks      hdlr.StockService
@@ -74,6 +75,7 @@ func New(cfg Config, deps Dependencies) *App {
 	handler.ConfigureStoreEquipment(deps.Units)
 	handler.ConfigureMarkdowns(deps.Markdowns)
 	handler.ConfigureSalesPlans(deps.SalesPlans)
+	handler.ConfigureTerritory(deps.Territory)
 	handler.ConfigurePriceTags(deps.PriceTags)
 	handler.ConfigureProductInfo(deps.ProductInfo, deps.Marketplace)
 	handler.ConfigureFiles(deps.Files)
@@ -161,6 +163,12 @@ func New(cfg Config, deps Dependencies) *App {
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/sales/store", handler.StoreSales)
 	// The rating of the stores of the network since the 1st, for the widget (any signed-in user).
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/sales/rating", handler.SalesRating)
+	// The monitoring of all the open stores today (the office app «Мониторинг магазинов», admins only for now).
+	router.With(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth)).Get("/sales/stores", handler.StoreMonitor)
+	// A seller of a store comes in or out (the site of the store; any signed-in user); the favourite stores of the user.
+	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Post("/sellers/events", handler.SellerEvent)
+	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/favorite_stores", handler.FavoriteStores)
+	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Put("/favorite_stores", handler.SetFavoriteStores)
 	// Markdowns: a store sends batches and finishes them (any signed-in user of the store); a batch is approved
 	// automatically 20 minutes after it is sent (the markdown_approve job).
 	router.Route("/markdowns", func(r chi.Router) {

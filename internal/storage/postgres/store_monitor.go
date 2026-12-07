@@ -1,0 +1,206 @@
+package postgres
+
+import (
+	"context"
+	"database/sql"
+	"time"
+
+	"rms/internal/domain/models"
+)
+
+// StoreMonitor reads the monitoring of the stores: every open store with its sales today by channel against the plan
+// of the day, the time of the last receipt, the usual pace by now and the tasks of the day. The same figures as the
+// dashboard widget of a store (StoreSales), for all the stores at once. Yesterday shows the day before as a whole: its
+// sales, its plan, the tasks started that day; no usual pace.
+func (s *Storage) StoreMonitor(ctx context.Context, tz string, yesterday bool) (models.StoreMonitor, error) {
+	out := models.StoreMonitor{Stores: []models.StoreMonitorStore{}}
+	var now time.Time
+	if err := s.db.QueryRowContext(ctx, "SELECT "+salesNow("$1"), tz).Scan(&now); err != nil {
+		return out, err
+	}
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	out.Day = "today"
+	if yesterday {
+		today, out.Day = today.AddDate(0, 0, -1), "yesterday"
+	}
+	day, next := today.Format(time.DateOnly), today.AddDate(0, 0, 1).Format(time.DateOnly)
+	out.Now, out.Date = now.Format("15:04"), day
+
+	index := map[string]int{}
+	store := func(id string) *models.StoreMonitorStore {
+		if i, ok := index[id]; ok {
+			return &out.Stores[i]
+		}
+		return nil
+	}
+	// each runs a query and hands its rows to scan, which puts the figures to the store of the row.
+	each := func(query string, args []any, scan func(*sql.Rows) error) error {
+		rows, err := s.db.QueryContext(ctx, query, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			if err = scan(rows); err != nil {
+				return err
+			}
+		}
+		return rows.Err()
+	}
+
+	err := each(`SELECT id::text,code,name,address FROM stores s WHERE NOT `+closedStore("s")+`
+ ORDER BY NULLIF(substring(name from '^[0-9]+'),'')::bigint NULLS LAST,name`, nil, func(r *sql.Rows) error {
+		v := models.StoreMonitorStore{Tasks: []models.StoreMonitorTask{}, Sellers: []models.StoreMonitorSeller{}}
+		if err := r.Scan(&v.StoreID, &v.Code, &v.Name, &v.Address); err != nil {
+			return err
+		}
+		index[v.StoreID] = len(out.Stores)
+		out.Stores = append(out.Stores, v)
+		return nil
+	})
+	if err != nil {
+		return out, err
+	}
+
+	// Retail: the receipts of today and the time of the last one.
+	err = each(`SELECT store_id::text,COALESCE(sum(amount),0)::float8,count(*),COALESCE(sum(number_items),0),to_char(max(date),'HH24:MI')
+ FROM receipts WHERE date>=$1::date AND date<$2::date AND store_id IS NOT NULL GROUP BY store_id`, []any{day, next}, func(r *sql.Rows) error {
+		var id, last string
+		var c models.SalesChannel
+		if err := r.Scan(&id, &c.Sum, &c.Count, &c.Lines, &last); err != nil {
+			return err
+		}
+		if v := store(id); v != nil {
+			v.Retail, v.LastReceipt = c, last
+		}
+		return nil
+	})
+	if err != nil {
+		return out, err
+	}
+
+	// E-com: the orders delivered today, cancelled ones aside.
+	err = each(`SELECT store_id::text,COALESCE(sum(amount),0)::float8,count(*),COALESCE(sum(number_items),0)
+ FROM ecom_orders WHERE delivery_date=$1::date AND store_id IS NOT NULL AND `+ecomSale+` GROUP BY store_id`, []any{day}, func(r *sql.Rows) error {
+		var id string
+		var c models.SalesChannel
+		if err := r.Scan(&id, &c.Sum, &c.Count, &c.Lines); err != nil {
+			return err
+		}
+		if v := store(id); v != nil {
+			v.Ecom = c
+		}
+		return nil
+	})
+	if err != nil {
+		return out, err
+	}
+
+	// The plan of the day: the plan of the month spread over its days.
+	err = each(`SELECT p.store_id::text,p.amount,p.periods,d.weights FROM sales_plans p
+ LEFT JOIN sales_plan_days d ON d.year=p.year AND d.month=p.month AND d.store_id=p.store_id
+ WHERE p.year=$1 AND p.month=$2 AND p.amount IS NOT NULL`, []any{today.Year(), int(today.Month())}, func(r *sql.Rows) error {
+		var id string
+		var amount int64
+		var rawPeriods, rawWeights []byte
+		if err := r.Scan(&id, &amount, &rawPeriods, &rawWeights); err != nil {
+			return err
+		}
+		periods, weights, err := planParts(rawPeriods, rawWeights)
+		if err != nil {
+			return err
+		}
+		if v := store(id); v != nil {
+			p := MonthPlan(amount, periods, weights, today.Year(), int(today.Month()))[today.Day()-1]
+			v.Plan = &p
+		}
+		return nil
+	})
+	if err != nil {
+		return out, err
+	}
+
+	// The usual pace by now (today only: yesterday is a whole day).
+	if !yesterday {
+		paces, err := s.storePaces(ctx, day, now.Format("15:04:05"))
+		if err != nil {
+			return out, err
+		}
+		for id, pace := range paces {
+			if v := store(id); v != nil {
+				p := pace
+				v.Pace = &p
+			}
+		}
+	}
+
+	// The sellers of the day: who came in (the badge) and went out, in the order of the events.
+	err = each(`SELECT store_id::text,seller_id,seller_name,kind,to_char(at,'HH24:MI') FROM seller_events
+ WHERE at>=$1::date AND at<$2::date ORDER BY store_id,at,id`, []any{day, next}, func(r *sql.Rows) error {
+		var id, seller, name, kind, at string
+		if err := r.Scan(&id, &seller, &name, &kind, &at); err != nil {
+			return err
+		}
+		if v := store(id); v != nil {
+			v.Sellers = sellerEvent(v.Sellers, seller, name, kind, at)
+		}
+		return nil
+	})
+	if err != nil {
+		return out, err
+	}
+
+	// The tasks of the day as the stores see them (TaskCurrent), done ones too: started today, and the open
+	// «Стопперы» and «Печать ценников» of earlier days; «Печать ценников» while it has tags to print or printed today.
+	// Yesterday: the tasks started that day as they ended («Печать ценников» is a standing task: not a task of a day).
+	tasks := `SELECT t.store_id::text,tt.name,tt.short_name,tt.service,t.status,to_char(t.start,'HH24:MI'),
+ CASE WHEN tt.service='price_print' THEN `+priceTagPendingTags+` END
+ FROM tasks t JOIN task_types tt ON tt.id=t.type_id
+ WHERE t.status<>'cancelled' AND t.start<$2::timestamp AND t.start<=$3::timestamp
+ AND (t.start>=$1::timestamp OR tt.service IN `+oneActiveServices+` AND t.status IN ('new','in_progress'))
+ AND (tt.service<>'price_print' OR `+priceTagShown("$1")+`)
+ ORDER BY tt.sort_order,t.start,t.id`
+	if yesterday {
+		tasks = `SELECT t.store_id::text,tt.name,tt.short_name,tt.service,t.status,to_char(t.start,'HH24:MI'),NULL::bigint
+ FROM tasks t JOIN task_types tt ON tt.id=t.type_id
+ WHERE t.status<>'cancelled' AND t.start>=$1::timestamp AND t.start<$2::timestamp AND $3::timestamp IS NOT NULL AND tt.service<>'price_print'
+ ORDER BY tt.sort_order,t.start,t.id`
+	}
+	err = each(tasks, []any{day, next, now.Format("2006-01-02 15:04:05")}, func(r *sql.Rows) error {
+		var id string
+		var v models.StoreMonitorTask
+		var pending sql.NullInt64
+		if err := r.Scan(&id, &v.Name, &v.ShortName, &v.Service, &v.Status, &v.Start, &pending); err != nil {
+			return err
+		}
+		if pending.Valid {
+			v.Pending = &pending.Int64
+		}
+		if target := store(id); target != nil {
+			target.Tasks = append(target.Tasks, v)
+		}
+		return nil
+	})
+	return out, err
+}
+
+// sellerEvent takes an event of a seller into the sellers of a store: the first «in» is the time the seller came in, an
+// «out» after it the time the seller went out; an «in» after an «out» brings the seller back in.
+func sellerEvent(list []models.StoreMonitorSeller, seller, name, kind, at string) []models.StoreMonitorSeller {
+	for i := range list {
+		if list[i].SellerID != seller {
+			continue
+		}
+		if kind == "out" {
+			list[i].Out = at
+		} else {
+			list[i].Out = ""
+		}
+		return list
+	}
+	v := models.StoreMonitorSeller{SellerID: seller, Name: name, In: at}
+	if kind == "out" {
+		v.In, v.Out = "", at
+	}
+	return append(list, v)
+}
