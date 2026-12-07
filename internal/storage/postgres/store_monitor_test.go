@@ -1,0 +1,115 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"rms/internal/domain/models"
+	"rms/internal/storage"
+)
+
+// The monitoring gives every open store its sales today against the plan, the last receipt, the usual pace and the
+// tasks of the day; a store closed in 1C is left out.
+func TestStoreMonitor(t *testing.T) {
+	s := authTestStorage(t)
+	ctx := context.Background()
+	const store, quiet, closed = "00000000-0000-0000-0000-0000000000b1", "00000000-0000-0000-0000-0000000000b2", "00000000-0000-0000-0000-0000000000b3"
+	if _, err := s.db.Exec(`INSERT INTO stores(id,code,name,address) VALUES($1,'10055','55_ТЦ Троицк','Троицк'),($2,'10056','56_Тихий',''),($3,'8061','ЯЯЯ_8061_Куусинена','')`, store, quiet, closed); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	at := func(day time.Time, h int) string { return day.Add(time.Duration(h) * time.Hour).Format("2006-01-02 15:04:05") }
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		// Today: two receipts in the store, one in the closed store; three earlier days for the usual pace.
+		{`INSERT INTO receipts(id,store_id,date,number_items,amount) VALUES(gen_random_uuid(),$1,$3,5,1000.50),(gen_random_uuid(),$1,$3,3,500),(gen_random_uuid(),$2,$3,9,9999)`,
+			[]any{store, closed, at(today, 0)}},
+		{`INSERT INTO receipts(id,store_id,date,number_items,amount) VALUES(gen_random_uuid(),$1,$2,1,100),(gen_random_uuid(),$1,$3,1,100),(gen_random_uuid(),$1,$4,1,100)`,
+			[]any{store, at(today.AddDate(0, 0, -1), 0), at(today.AddDate(0, 0, -2), 0), at(today.AddDate(0, 0, -3), 0)}},
+		{`INSERT INTO ecom_orders(id,store_id,status,delivery_date,number_items,amount) VALUES(gen_random_uuid(),$1,'Доставлен',$2,4,800),(gen_random_uuid(),$1,'Отменен',$2,2,300)`,
+			[]any{store, today.Format("2006-01-02")}},
+		{`INSERT INTO sales_plans(year,month,store_id,amount,file_amount) VALUES($1,$2,$3,$4,$4)`, []any{today.Year(), int(today.Month()), store, 3_100_000}},
+		{`INSERT INTO task_types(name,short_name,service) VALUES('Инкассация','Инкассация','cash_collection')`, nil},
+		{`INSERT INTO tasks(type_id,store_id,start,status) SELECT id,$1,$2::timestamp,'completed' FROM task_types WHERE service='cash_collection'`, []any{store, at(today, 0)}},
+	} {
+		if _, err := s.db.Exec(q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v, err := s.StoreMonitor(ctx, "UTC", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Date != today.Format("2006-01-02") || v.Now == "" {
+		t.Fatalf("day: %+v", v)
+	}
+	byID := map[string]models.StoreMonitorStore{}
+	for _, x := range v.Stores {
+		byID[x.StoreID] = x
+	}
+	if _, ok := byID[closed]; ok {
+		t.Fatal("closed store listed")
+	}
+	a, b := byID[store], byID[quiet]
+	days := time.Date(today.Year(), today.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
+	if a.Retail != (models.SalesChannel{Sum: 1500.5, Count: 2, Lines: 8}) || a.Ecom != (models.SalesChannel{Sum: 800, Count: 1, Lines: 4}) || a.LastReceipt != "00:00" ||
+		a.Plan == nil || *a.Plan != 3_100_000/float64(days) || a.Pace == nil || *a.Pace != 1 || a.Address != "Троицк" {
+		t.Fatalf("store: %+v", a)
+	}
+	if len(a.Tasks) != 1 || a.Tasks[0].Service != "cash_collection" || a.Tasks[0].Status != "completed" || a.Tasks[0].Pending != nil {
+		t.Fatalf("tasks: %+v", a.Tasks)
+	}
+	if b.StoreID != quiet || b.Plan != nil || b.Retail.Count != 0 || b.LastReceipt != "" || b.Pace != nil || len(b.Tasks) != 0 || len(b.Sellers) != 0 {
+		t.Fatalf("quiet store: %+v", b)
+	}
+
+	// The sellers: the first came in, went out and came back; the second came in and went out; an unknown store is not found.
+	var user int64
+	if err = s.db.QueryRow("INSERT INTO users(name,user_token,password) VALUES('Продавец','seller','x') RETURNING id").Scan(&user); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []models.SellerEvent{{StoreID: store, SellerID: "1", SellerName: "Ольга Петрова", Kind: "in"}, {StoreID: store, SellerID: "2", SellerName: "Кирилл Лосев", Kind: "in"},
+		{StoreID: store, SellerID: "2", SellerName: "Кирилл Лосев", Kind: "out"}, {StoreID: store, SellerID: "1", SellerName: "Ольга Петрова", Kind: "out"}, {StoreID: store, SellerID: "1", SellerName: "Ольга Петрова", Kind: "in"}} {
+		if err = s.AddSellerEvent(ctx, e, user, "UTC"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = s.AddSellerEvent(ctx, models.SellerEvent{StoreID: "00000000-0000-0000-0000-0000000000ff", SellerID: "1", Kind: "in"}, user, "UTC"); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("unknown store: %v", err)
+	}
+	if v, err = s.StoreMonitor(ctx, "UTC", false); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range v.Stores {
+		if x.StoreID == store && (len(x.Sellers) != 2 || x.Sellers[0].Name != "Ольга Петрова" || x.Sellers[0].In == "" || x.Sellers[0].Out != "" || x.Sellers[1].Out == "") {
+			t.Fatalf("sellers: %+v", x.Sellers)
+		}
+	}
+
+	// Yesterday: the day as a whole — no sales, no pace, no tasks and sellers of today.
+	y, err := s.StoreMonitor(ctx, "UTC", true)
+	if err != nil || y.Day != "yesterday" || y.Date != today.AddDate(0, 0, -1).Format("2006-01-02") {
+		t.Fatalf("yesterday: %+v %v", y.Date, err)
+	}
+	for _, x := range y.Stores {
+		if x.StoreID == store && (x.Retail.Sum != 100 || x.Pace != nil || len(x.Tasks) != 0 || len(x.Sellers) != 0) {
+			t.Fatalf("yesterday store: %+v", x)
+		}
+	}
+
+	// The favourite stores of a user: replaced as a whole, an unknown store left out.
+	if err = s.SetFavoriteStores(ctx, user, []string{store, quiet, "00000000-0000-0000-0000-0000000000ff"}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.SetFavoriteStores(ctx, user, []string{quiet}); err != nil {
+		t.Fatal(err)
+	}
+	if fav, err := s.FavoriteStores(ctx, user); err != nil || len(fav) != 1 || fav[0] != quiet {
+		t.Fatalf("favourites: %v %v", fav, err)
+	}
+}

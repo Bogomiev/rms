@@ -33,6 +33,7 @@ type Storage interface {
 	SplitSalesPlan(context.Context, models.SalesPlanSplit, int64, string) error
 	GenerateSalesPlan(context.Context, models.SalesPlanGenerate, int64, string) (int64, int, error)
 	SalesWeekdays(context.Context, string) (models.SalesWeekdays, error)
+	StoreMonitor(context.Context, string, bool) (models.StoreMonitor, error)
 	SalesMonthData(context.Context, string) (models.SalesMonthData, error)
 }
 
@@ -125,6 +126,15 @@ func (s *Service) Edit(ctx context.Context, in models.SalesPlanEdit, user int64)
 	}
 	_, err := s.storage.EditSalesPlan(ctx, in, user, s.tz)
 	return services.PersonnelError(err)
+}
+
+// StoreMonitor is the monitoring of all the open stores today (the office app «Мониторинг магазинов»).
+func (s *Service) StoreMonitor(ctx context.Context, day string) (models.StoreMonitor, error) {
+	if day != "" && day != "today" && day != "yesterday" {
+		return models.StoreMonitor{}, services.ErrInvalid
+	}
+	v, err := s.storage.StoreMonitor(ctx, s.tz, day == "yesterday")
+	return v, services.PersonnelError(err)
 }
 
 // StoreSales is the dashboard widget of a store.

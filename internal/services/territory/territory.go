@@ -1,0 +1,68 @@
+// Package territory serves «АРМ ТУ» beyond the sales: the sellers of the stores coming in and out (written by the
+// site of a store) and the favourite stores of a user («Мои магазины»).
+package territory
+
+import (
+	"context"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"rms/internal/domain/models"
+	"rms/internal/services"
+)
+
+const (
+	maxSellerID     = 64
+	maxSellerName   = 200
+	maxFavorites    = 500
+	kindIn, kindOut = "in", "out"
+)
+
+type Storage interface {
+	AddSellerEvent(context.Context, models.SellerEvent, int64, string) error
+	FavoriteStores(context.Context, int64) ([]string, error)
+	SetFavoriteStores(context.Context, int64, []string) error
+}
+
+type Service struct {
+	storage Storage
+	tz      string
+}
+
+// New takes the time zone of the stores: the time of a seller event is in it.
+func New(s Storage, tz string) *Service { return &Service{storage: s, tz: tz} }
+
+func validStore(id string) bool { v, err := uuid.Parse(id); return err == nil && v != uuid.Nil }
+
+// SellerEvent records a seller of a store coming in («in») or out («out») on behalf of the signed-in user.
+func (s *Service) SellerEvent(ctx context.Context, in models.SellerEvent, user int64) error {
+	in.SellerID, in.SellerName = strings.TrimSpace(in.SellerID), strings.TrimSpace(in.SellerName)
+	if user <= 0 || !validStore(in.StoreID) || in.SellerID == "" || utf8.RuneCountInString(in.SellerID) > maxSellerID ||
+		utf8.RuneCountInString(in.SellerName) > maxSellerName || in.Kind != kindIn && in.Kind != kindOut {
+		return services.ErrInvalid
+	}
+	return services.PersonnelError(s.storage.AddSellerEvent(ctx, in, user, s.tz))
+}
+
+// Favorites is the list of the favourite stores of the user.
+func (s *Service) Favorites(ctx context.Context, user int64) (models.FavoriteStores, error) {
+	if user <= 0 {
+		return models.FavoriteStores{}, services.ErrInvalid
+	}
+	v, err := s.storage.FavoriteStores(ctx, user)
+	return models.FavoriteStores{Stores: v}, services.PersonnelError(err)
+}
+
+// SetFavorites replaces the favourite stores of the user (every id a store, at most maxFavorites).
+func (s *Service) SetFavorites(ctx context.Context, user int64, in models.FavoriteStores) error {
+	if user <= 0 || len(in.Stores) > maxFavorites {
+		return services.ErrInvalid
+	}
+	for _, id := range in.Stores {
+		if !validStore(id) {
+			return services.ErrInvalid
+		}
+	}
+	return services.PersonnelError(s.storage.SetFavoriteStores(ctx, user, in.Stores))
+}
