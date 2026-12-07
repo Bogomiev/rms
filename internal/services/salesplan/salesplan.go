@@ -33,7 +33,7 @@ type Storage interface {
 	SplitSalesPlan(context.Context, models.SalesPlanSplit, int64, string) error
 	GenerateSalesPlan(context.Context, models.SalesPlanGenerate, int64, string) (int64, int, error)
 	SalesWeekdays(context.Context, string) (models.SalesWeekdays, error)
-	StoreMonitor(context.Context, string, bool) (models.StoreMonitor, error)
+	StoreMonitor(context.Context, string, string) (models.StoreMonitor, error)
 	SalesMonthData(context.Context, string) (models.SalesMonthData, error)
 }
 
@@ -128,12 +128,16 @@ func (s *Service) Edit(ctx context.Context, in models.SalesPlanEdit, user int64)
 	return services.PersonnelError(err)
 }
 
-// StoreMonitor is the monitoring of all the open stores today (the office app «Мониторинг магазинов»).
+// StoreMonitor is the monitoring of all the open stores today, yesterday or since the 1st of the month (the office app
+// «Мониторинг магазинов»).
 func (s *Service) StoreMonitor(ctx context.Context, day string) (models.StoreMonitor, error) {
-	if day != "" && day != "today" && day != "yesterday" {
+	if day == "" {
+		day = "today"
+	}
+	if day != "today" && day != "yesterday" && day != "month" {
 		return models.StoreMonitor{}, services.ErrInvalid
 	}
-	v, err := s.storage.StoreMonitor(ctx, s.tz, day == "yesterday")
+	v, err := s.storage.StoreMonitor(ctx, s.tz, day)
 	return v, services.PersonnelError(err)
 }
 

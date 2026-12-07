@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -41,7 +42,7 @@ func TestStoreMonitor(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	v, err := s.StoreMonitor(ctx, "UTC", false)
+	v, err := s.StoreMonitor(ctx, "UTC", "today")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +88,7 @@ func TestStoreMonitor(t *testing.T) {
 	if err = s.AddSellerEvent(ctx, models.SellerEvent{StoreID: "00000000-0000-0000-0000-0000000000ff", SellerID: "1", Kind: "in"}, user, "UTC"); !errors.Is(err, storage.ErrNotFound) {
 		t.Fatalf("unknown store: %v", err)
 	}
-	if v, err = s.StoreMonitor(ctx, "UTC", false); err != nil {
+	if v, err = s.StoreMonitor(ctx, "UTC", "today"); err != nil {
 		t.Fatal(err)
 	}
 	for _, x := range v.Stores {
@@ -100,13 +101,36 @@ func TestStoreMonitor(t *testing.T) {
 	}
 
 	// Yesterday: the day as a whole — no sales, no pace, no tasks and sellers of today.
-	y, err := s.StoreMonitor(ctx, "UTC", true)
+	y, err := s.StoreMonitor(ctx, "UTC", "yesterday")
 	if err != nil || y.Day != "yesterday" || y.Date != today.AddDate(0, 0, -1).Format("2006-01-02") {
 		t.Fatalf("yesterday: %+v %v", y.Date, err)
 	}
 	for _, x := range y.Stores {
 		if x.StoreID == store && (x.Retail.Sum != 100 || x.Pace != nil || len(x.Tasks) != 0 || len(x.Sellers) != 0) {
 			t.Fatalf("yesterday store: %+v", x)
+		}
+	}
+
+	// The month: the sales since the 1st with today against the plan of those days; the plan of the month; no tasks
+	// and sellers. The earlier receipts count only within this month.
+	m, err := s.StoreMonitor(ctx, "UTC", "month")
+	if err != nil || m.Day != "month" || m.Date != today.Format("2006-01-02") || m.From != today.Format("2006-01")+"-01" {
+		t.Fatalf("month: %+v %v", m, err)
+	}
+	retail, count := 1500.5, 2
+	for k := 1; k <= 3; k++ {
+		if today.AddDate(0, 0, -k).Month() == today.Month() {
+			retail, count = retail+100, count+1
+		}
+	}
+	for _, x := range m.Stores {
+		if x.StoreID != store {
+			continue
+		}
+		toDate := 3_100_000 / float64(days) * float64(today.Day())
+		if x.Retail.Sum != retail || x.Retail.Count != count || x.Ecom.Sum != 800 || x.LastReceipt != "00:00" || x.Plan == nil || math.Abs(*x.Plan-toDate) > 0.01 ||
+			x.MonthPlan == nil || math.Abs(*x.MonthPlan-3_100_000) > 0.01 || x.Pace == nil || math.Abs(*x.Pace-1) > 1e-9 || len(x.Tasks) != 0 || len(x.Sellers) != 0 {
+			t.Fatalf("month store: %+v", x)
 		}
 	}
 
