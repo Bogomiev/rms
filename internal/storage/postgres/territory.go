@@ -8,11 +8,11 @@ import (
 	"rms/internal/storage"
 )
 
-// AddSellerEvent records a seller coming in or out of a store, at the time of the stores (tz); an unknown store is not
-// found.
+// AddSellerEvent records a seller coming in or out of a store, at the time of the stores (tz): now, or the time given
+// (in.At); an unknown store is not found.
 func (s *Storage) AddSellerEvent(ctx context.Context, in models.SellerEvent, user int64, tz string) error {
 	res, err := s.db.ExecContext(ctx, `INSERT INTO seller_events(store_id,seller_id,seller_name,user_id,kind,at)
- SELECT id,$2,$3,NULLIF($4,0),$5,`+salesNow("$6")+` FROM stores WHERE id=$1::uuid`, in.StoreID, in.SellerID, in.SellerName, user, in.Kind, tz)
+ SELECT id,$2,$3,NULLIF($4,0),$5,COALESCE($7::timestamptz AT TIME ZONE $6,`+salesNow("$6")+`) FROM stores WHERE id=$1::uuid`, in.StoreID, in.SellerID, in.SellerName, user, in.Kind, tz, in.At)
 	if err != nil {
 		return personnelError(err)
 	}

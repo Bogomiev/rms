@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"rms/internal/domain/models"
 	"rms/internal/services"
@@ -44,6 +45,16 @@ func TestSellerEvents(t *testing.T) {
 	}
 	if err := s.SellerEvent(ctx, models.SellerEvent{StoreID: store, SellerID: "1", Kind: "out"}, 0); !errors.Is(err, services.ErrInvalid) {
 		t.Fatal("no user")
+	}
+	// The time of a seller chosen before: up to 17 hours back, not in the future.
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	for at, ok := range map[time.Time]bool{now.Add(-3 * time.Hour): true, now.Add(-18 * time.Hour): false, now.Add(time.Hour): false} {
+		at := at
+		err := s.SellerEvent(ctx, models.SellerEvent{StoreID: store, SellerID: "1", Kind: "in", At: &at}, 7)
+		if ok != (err == nil) {
+			t.Fatalf("%v: %v", at, err)
+		}
 	}
 }
 

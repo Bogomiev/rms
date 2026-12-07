@@ -5,6 +5,7 @@ package territory
 import (
 	"context"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -17,6 +18,10 @@ const (
 	maxSellerName   = 200
 	maxFavorites    = 500
 	kindIn, kindOut = "in", "out"
+	// maxBackdate is how old the time of an event sent by the site may be: a seller stays chosen on a device for 16
+	// hours, a little more for the clocks of the devices.
+	maxBackdate = 17 * time.Hour
+	maxAhead    = 5 * time.Minute
 )
 
 type Storage interface {
@@ -28,10 +33,11 @@ type Storage interface {
 type Service struct {
 	storage Storage
 	tz      string
+	now     func() time.Time
 }
 
 // New takes the time zone of the stores: the time of a seller event is in it.
-func New(s Storage, tz string) *Service { return &Service{storage: s, tz: tz} }
+func New(s Storage, tz string) *Service { return &Service{storage: s, tz: tz, now: time.Now} }
 
 func validStore(id string) bool { v, err := uuid.Parse(id); return err == nil && v != uuid.Nil }
 
@@ -40,6 +46,9 @@ func (s *Service) SellerEvent(ctx context.Context, in models.SellerEvent, user i
 	in.SellerID, in.SellerName = strings.TrimSpace(in.SellerID), strings.TrimSpace(in.SellerName)
 	if user <= 0 || !validStore(in.StoreID) || in.SellerID == "" || utf8.RuneCountInString(in.SellerID) > maxSellerID ||
 		utf8.RuneCountInString(in.SellerName) > maxSellerName || in.Kind != kindIn && in.Kind != kindOut {
+		return services.ErrInvalid
+	}
+	if in.At != nil && (in.At.Before(s.now().Add(-maxBackdate)) || in.At.After(s.now().Add(maxAhead))) {
 		return services.ErrInvalid
 	}
 	return services.PersonnelError(s.storage.AddSellerEvent(ctx, in, user, s.tz))

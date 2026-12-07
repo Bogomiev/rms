@@ -79,6 +79,11 @@ func TestStoreMonitor(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A seller chosen before the site sent the events: in at the time of the scan.
+	scanned := time.Date(now.Year(), now.Month(), now.Day(), 0, 1, 0, 0, time.UTC)
+	if err = s.AddSellerEvent(ctx, models.SellerEvent{StoreID: quiet, SellerID: "3", SellerName: "Ирина Ким", Kind: "in", At: &scanned}, user, "UTC"); err != nil {
+		t.Fatal(err)
+	}
 	if err = s.AddSellerEvent(ctx, models.SellerEvent{StoreID: "00000000-0000-0000-0000-0000000000ff", SellerID: "1", Kind: "in"}, user, "UTC"); !errors.Is(err, storage.ErrNotFound) {
 		t.Fatalf("unknown store: %v", err)
 	}
@@ -86,6 +91,9 @@ func TestStoreMonitor(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, x := range v.Stores {
+		if x.StoreID == quiet && (len(x.Sellers) != 1 || x.Sellers[0].In != "00:01") {
+			t.Fatalf("seller chosen before: %+v", x.Sellers)
+		}
 		if x.StoreID == store && (len(x.Sellers) != 2 || x.Sellers[0].Name != "Ольга Петрова" || x.Sellers[0].In == "" || x.Sellers[0].Out != "" || x.Sellers[1].Out == "") {
 			t.Fatalf("sellers: %+v", x.Sellers)
 		}
