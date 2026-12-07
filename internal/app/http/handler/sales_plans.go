@@ -161,7 +161,7 @@ func (h *Handler) EditSalesPlan(w http.ResponseWriter, r *http.Request) {
 }
 
 // StoreMonitor is the monitoring of all the open stores on the day (?day=today, the default, or yesterday): sales
-// against the plan, the tasks of the day and the sellers.
+// against the plan, the tasks of the day and the sellers; ?day=month — the sales since the 1st against the plan.
 func (h *Handler) StoreMonitor(w http.ResponseWriter, r *http.Request) {
 	v, err := h.salesPlans.StoreMonitor(r.Context(), r.URL.Query().Get("day"))
 	if err != nil {

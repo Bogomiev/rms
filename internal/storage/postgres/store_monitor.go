@@ -11,8 +11,11 @@ import (
 // StoreMonitor reads the monitoring of the stores: every open store with its sales today by channel against the plan
 // of the day, the time of the last receipt, the usual pace by now and the tasks of the day. The same figures as the
 // dashboard widget of a store (StoreSales), for all the stores at once. Yesterday shows the day before as a whole: its
-// sales, its plan, the tasks started that day; no usual pace.
-func (s *Storage) StoreMonitor(ctx context.Context, tz string, yesterday bool) (models.StoreMonitor, error) {
+// sales, its plan, the tasks started that day; no usual pace. Month (period «month») adds up the sales since the 1st with
+// today against the plan of those days (Pace — the share of it usually done by now) and gives the plan of the month;
+// no tasks or sellers: they are of a day.
+func (s *Storage) StoreMonitor(ctx context.Context, tz, period string) (models.StoreMonitor, error) {
+	yesterday, month := period == "yesterday", period == "month"
 	out := models.StoreMonitor{Stores: []models.StoreMonitorStore{}}
 	var now time.Time
 	if err := s.db.QueryRowContext(ctx, "SELECT "+salesNow("$1"), tz).Scan(&now); err != nil {
@@ -25,6 +28,11 @@ func (s *Storage) StoreMonitor(ctx context.Context, tz string, yesterday bool) (
 	}
 	day, next := today.Format(time.DateOnly), today.AddDate(0, 0, 1).Format(time.DateOnly)
 	out.Now, out.Date = now.Format("15:04"), day
+	from := day
+	if month {
+		from, out.Day = time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly), "month"
+		out.From = from
+	}
 
 	index := map[string]int{}
 	store := func(id string) *models.StoreMonitorStore {
@@ -62,9 +70,10 @@ func (s *Storage) StoreMonitor(ctx context.Context, tz string, yesterday bool) (
 		return out, err
 	}
 
-	// Retail: the receipts of today and the time of the last one.
-	err = each(`SELECT store_id::text,COALESCE(sum(amount),0)::float8,count(*),COALESCE(sum(number_items),0),to_char(max(date),'HH24:MI')
- FROM receipts WHERE date>=$1::date AND date<$2::date AND store_id IS NOT NULL GROUP BY store_id`, []any{day, next}, func(r *sql.Rows) error {
+	// Retail: the receipts of the period and the time of the last one today.
+	err = each(`SELECT store_id::text,COALESCE(sum(amount),0)::float8,count(*),COALESCE(sum(number_items),0),
+ COALESCE(to_char(max(date) FILTER (WHERE date>=$3::date),'HH24:MI'),'')
+ FROM receipts WHERE date>=$1::date AND date<$2::date AND store_id IS NOT NULL GROUP BY store_id`, []any{from, next, day}, func(r *sql.Rows) error {
 		var id, last string
 		var c models.SalesChannel
 		if err := r.Scan(&id, &c.Sum, &c.Count, &c.Lines, &last); err != nil {
@@ -79,9 +88,9 @@ func (s *Storage) StoreMonitor(ctx context.Context, tz string, yesterday bool) (
 		return out, err
 	}
 
-	// E-com: the orders delivered today, cancelled ones aside.
+	// E-com: the orders delivered in the period, cancelled ones aside.
 	err = each(`SELECT store_id::text,COALESCE(sum(amount),0)::float8,count(*),COALESCE(sum(number_items),0)
- FROM ecom_orders WHERE delivery_date=$1::date AND store_id IS NOT NULL AND `+ecomSale+` GROUP BY store_id`, []any{day}, func(r *sql.Rows) error {
+ FROM ecom_orders WHERE delivery_date>=$1::date AND delivery_date<=$2::date AND store_id IS NOT NULL AND `+ecomSale+` GROUP BY store_id`, []any{from, day}, func(r *sql.Rows) error {
 		var id string
 		var c models.SalesChannel
 		if err := r.Scan(&id, &c.Sum, &c.Count, &c.Lines); err != nil {
@@ -96,7 +105,10 @@ func (s *Storage) StoreMonitor(ctx context.Context, tz string, yesterday bool) (
 		return out, err
 	}
 
-	// The plan of the day: the plan of the month spread over its days.
+	// The plan of the day: the plan of the month spread over its days; the month — the plan of the days since the 1st
+	// with today (before — of the days before today), and of the whole month.
+	type monthPart struct{ before, today float64 }
+	parts := map[string]monthPart{}
 	err = each(`SELECT p.store_id::text,p.amount,p.periods,d.weights FROM sales_plans p
  LEFT JOIN sales_plan_days d ON d.year=p.year AND d.month=p.month AND d.store_id=p.store_id
  WHERE p.year=$1 AND p.month=$2 AND p.amount IS NOT NULL`, []any{today.Year(), int(today.Month())}, func(r *sql.Rows) error {
@@ -111,7 +123,20 @@ func (s *Storage) StoreMonitor(ctx context.Context, tz string, yesterday bool) (
 			return err
 		}
 		if v := store(id); v != nil {
-			p := MonthPlan(amount, periods, weights, today.Year(), int(today.Month()))[today.Day()-1]
+			days := MonthPlan(amount, periods, weights, today.Year(), int(today.Month()))
+			p := days[today.Day()-1]
+			if month {
+				var before, total float64
+				for i, d := range days {
+					if i < today.Day()-1 {
+						before += d
+					}
+					total += d
+				}
+				parts[id] = monthPart{before, p}
+				p += before
+				v.MonthPlan = &total
+			}
 			v.Plan = &p
 		}
 		return nil
@@ -127,11 +152,21 @@ func (s *Storage) StoreMonitor(ctx context.Context, tz string, yesterday bool) (
 			return out, err
 		}
 		for id, pace := range paces {
-			if v := store(id); v != nil {
+			if v := store(id); v != nil && !month {
 				p := pace
 				v.Pace = &p
 			}
 		}
+		// The month: the days before today whole and today as usual by now (without history — nothing of today).
+		for id, part := range parts {
+			if v := store(id); v != nil && v.Plan != nil && *v.Plan > 0 {
+				p := (part.before + part.today*paces[id]) / *v.Plan
+				v.Pace = &p
+			}
+		}
+	}
+	if month {
+		return out, nil
 	}
 
 	// The sellers of the day: who came in (the badge) and went out, in the order of the events.

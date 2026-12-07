@@ -56,7 +56,7 @@ func (s *stub) SalesMonthData(_ context.Context, tz string) (models.SalesMonthDa
 	s.calls++
 	return models.SalesMonthData{}, nil
 }
-func (s *stub) StoreMonitor(_ context.Context, tz string, _ bool) (models.StoreMonitor, error) {
+func (s *stub) StoreMonitor(_ context.Context, tz string, _ string) (models.StoreMonitor, error) {
 	s.calls++
 	s.tz = tz
 	return models.StoreMonitor{}, nil
