@@ -38,9 +38,30 @@ func TestStoreDirectory(t *testing.T) {
 
 	str := func(v string) *string { return &v }
 	id := func(v int64) *int64 { return &v }
+	// The regions: Москва, Сочи, Уфа from the migration; a new one, a name twice, a region with stores not deleted.
+	var moscow int64
+	if err := s.db.QueryRow("SELECT id FROM regions WHERE name='Москва'").Scan(&moscow); err != nil {
+		t.Fatal(err)
+	}
+	if regions, err := s.Regions(ctx); err != nil || len(regions) != 3 || regions[0].Name != "Москва" || regions[1].Name != "Сочи" || regions[2].Name != "Уфа" {
+		t.Fatalf("regions: %+v %v", regions, err)
+	}
+	kazan, err := s.SaveRegion(ctx, models.Region{Name: "Казань"})
+	if err != nil || kazan.ID == 0 {
+		t.Fatalf("new region: %+v %v", kazan, err)
+	}
+	if _, err := s.SaveRegion(ctx, models.Region{Name: "Сочи"}); !errors.Is(err, storage.ErrConflict) {
+		t.Fatalf("same region: %v", err)
+	}
+	if renamed, err := s.SaveRegion(ctx, models.Region{ID: kazan.ID, Name: "Казань-2"}); err != nil || renamed.Name != "Казань-2" {
+		t.Fatalf("renamed: %+v %v", renamed, err)
+	}
+	if err := s.DeleteRegion(ctx, kazan.ID); err != nil {
+		t.Fatal(err)
+	}
 	hours := models.StoreHours{{"10:00", "22:00"}, {"10:00", "22:00"}, {"10:00", "22:00"}, {"10:00", "22:00"}, {"10:00", "22:00"}, {"11:00", "20:00"}, nil}
 	days := []models.StoreSpecialDay{{Day: "2026-12-31", Open: true, Opens: "10:00", Closes: "18:00", Reason: "Предновогодний"}, {Day: "2027-01-01", Reason: "Новый год"}}
-	if err := s.PatchStores(ctx, []string{a}, models.StorePatch{Status: str("opening"), StatusDate: str("2026-12-20"), Format: str("ikor"), Region: str("Москва"),
+	if err := s.PatchStores(ctx, []string{a}, models.StorePatch{Status: str("opening"), StatusDate: str("2026-12-20"), Format: str("ikor"), Region: id(moscow),
 		TU: id(tu), Owner: id(owner.ID), Hours: &hours, SpecialDays: &days}); err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +83,7 @@ func TestStoreDirectory(t *testing.T) {
 	}
 	got := byID[a]
 	if got.Name != "02_Арбат новый" || got.SalePointTag != "tag-a" || got.Status != "opening" || got.StatusDate != "2026-12-20" || got.Format != "dobro" ||
-		got.Region != "Москва" || got.TU == nil || *got.TU != tu || got.Owner == nil || *got.Owner != owner.ID || !reflect.DeepEqual(got.Hours, &hours) {
+		got.Region == nil || *got.Region != moscow || got.TU == nil || *got.TU != tu || got.Owner == nil || *got.Owner != owner.ID || !reflect.DeepEqual(got.Hours, &hours) {
 		t.Fatalf("store a: %+v", got)
 	}
 	if len(got.SpecialDays) != 2 || got.SpecialDays[0] != days[0] || got.SpecialDays[1] != (models.StoreSpecialDay{Day: "2027-01-01", Reason: "Новый год"}) {
@@ -112,5 +133,45 @@ func TestStoreDirectory(t *testing.T) {
 	}
 	if err := s.DeleteStoreOwner(ctx, owner.ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Migration 036 moves the regions given as text to the directory: the Moscow region to Москва, the Krasnodar
+// territory to Сочи, any other one to a region of its own; a store without a region stays without.
+func TestMigration036Regions(t *testing.T) {
+	s := authTestStorage(t)
+	ctx := context.Background()
+	// The state just before 036: the region as text.
+	if _, err := s.db.ExecContext(ctx, `ALTER TABLE stores DROP COLUMN region_id; DROP TABLE regions;
+ ALTER TABLE stores ADD COLUMN region TEXT NOT NULL DEFAULT '' CHECK (char_length(region) <= 100);
+ DELETE FROM schema_migrations WHERE version='036_regions.sql';
+ INSERT INTO stores(id,code,name,address,region) VALUES
+ ('00000000-0000-0000-0000-0000000000d1','1','Москва','','Москва'),('00000000-0000-0000-0000-0000000000d2','2','Химки','','Московская область'),
+ ('00000000-0000-0000-0000-0000000000d3','3','Сочи','',' Краснодарский край'),('00000000-0000-0000-0000-0000000000d4','4','Питер','','Санкт-Петербург'),
+ ('00000000-0000-0000-0000-0000000000d5','5','Без региона','','')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(ctx, s.db); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	rows, err := s.db.QueryContext(ctx, `SELECT s.code,COALESCE(r.name,'') FROM stores s LEFT JOIN regions r ON r.id=s.region_id WHERE s.code IN ('1','2','3','4','5')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var code, region string
+		if err := rows.Scan(&code, &region); err != nil {
+			t.Fatal(err)
+		}
+		got[code] = region
+	}
+	if want := map[string]string{"1": "Москва", "2": "Москва", "3": "Сочи", "4": "Санкт-Петербург", "5": ""}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("regions of the stores: %v", got)
+	}
+	regions, err := s.Regions(ctx)
+	if err != nil || len(regions) != 4 {
+		t.Fatalf("regions: %+v %v", regions, err)
 	}
 }

@@ -1,6 +1,6 @@
 // Package storedir serves the stores directory of the administration: 1C brings the stores (code, name, address,
 // price types), the administration adds the status, the format, the region, the territorial manager, the owner, the
-// hours and the special days, and keeps the owners of the stores.
+// hours and the special days, and keeps the owners and the regions of the stores.
 package storedir
 
 import (
@@ -30,9 +30,7 @@ var (
 	// Statuses: opening — not working yet, on — working, arch — closed.
 	Statuses = []string{"opening", "on", "arch"}
 	// Formats: «Доброфлот», «Икорный»; "" — not set.
-	Formats = []string{"", "dobro", "ikor"}
-	// Regions of the stores; "" — not set.
-	Regions   = []string{"", "Москва", "Московская область", "Санкт-Петербург", "Краснодарский край"}
+	Formats   = []string{"", "dobro", "ikor"}
 	timeOfDay = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
 )
 
@@ -43,6 +41,9 @@ type Storage interface {
 	StoreOwners(context.Context) ([]models.StoreOwner, error)
 	SaveStoreOwner(context.Context, models.StoreOwner) (models.StoreOwner, error)
 	DeleteStoreOwner(context.Context, int64) error
+	Regions(context.Context) ([]models.Region, error)
+	SaveRegion(context.Context, models.Region) (models.Region, error)
+	DeleteRegion(context.Context, int64) error
 }
 
 type Service struct{ storage Storage }
@@ -86,16 +87,10 @@ func validPatch(p *models.StorePatch) bool {
 	if p.Status != nil && !slices.Contains(Statuses, *p.Status) || p.Format != nil && !slices.Contains(Formats, *p.Format) {
 		return false
 	}
-	if p.Region != nil {
-		*p.Region = strings.TrimSpace(*p.Region)
-		if utf8.RuneCountInString(*p.Region) > maxRegion || !slices.Contains(Regions, *p.Region) {
-			return false
-		}
-	}
 	if p.StatusDate != nil && *p.StatusDate != "" && !validDate(*p.StatusDate) {
 		return false
 	}
-	if p.TU != nil && *p.TU < 0 || p.Owner != nil && *p.Owner < 0 {
+	if p.TU != nil && *p.TU < 0 || p.Owner != nil && *p.Owner < 0 || p.Region != nil && *p.Region < 0 {
 		return false
 	}
 	if p.Hours != nil {
@@ -133,6 +128,30 @@ func validDate(v string) bool { _, err := time.Parse(time.DateOnly, v); return e
 // validHours: «HH:MM», the opening before the closing (working past midnight is not provided for).
 func validHours(opens, closes string) bool {
 	return timeOfDay.MatchString(opens) && timeOfDay.MatchString(closes) && opens < closes
+}
+
+// Regions is the regions of the stores.
+func (s *Service) Regions(ctx context.Context) ([]models.Region, error) {
+	v, err := s.storage.Regions(ctx)
+	return v, services.PersonnelError(err)
+}
+
+// SaveRegion adds a region (id 0) or renames one.
+func (s *Service) SaveRegion(ctx context.Context, v models.Region) (models.Region, error) {
+	v.Name = strings.TrimSpace(v.Name)
+	if v.ID < 0 || v.Name == "" || utf8.RuneCountInString(v.Name) > maxRegion {
+		return models.Region{}, services.ErrInvalid
+	}
+	saved, err := s.storage.SaveRegion(ctx, v)
+	return saved, services.PersonnelError(err)
+}
+
+// DeleteRegion deletes a region no store has.
+func (s *Service) DeleteRegion(ctx context.Context, id int64) error {
+	if id <= 0 {
+		return services.ErrInvalid
+	}
+	return services.PersonnelError(s.storage.DeleteRegion(ctx, id))
 }
 
 // Owners is the owners of the stores.

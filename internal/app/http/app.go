@@ -106,6 +106,14 @@ func New(cfg Config, deps Dependencies) *App {
 	// The stores directory of the administration: the stores with the status, the format, the region, the territorial
 	// manager, the owner, the hours and the special days; the owners of the stores.
 	router.With(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth)).Get("/admin/store_directory", handler.StoreDirectory)
+	// The regions of the stores (the administration): added, renamed, deleted while no store has them.
+	router.Route("/admin/regions", func(r chi.Router) {
+		r.Use(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth))
+		r.Get("/", handler.Regions)
+		r.Post("/", handler.SaveRegion)
+		r.Put("/{id}", handler.SaveRegion)
+		r.Delete("/{id}", handler.DeleteRegion)
+	})
 	router.Route("/admin/store_owners", func(r chi.Router) {
 		r.Use(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth))
 		r.Get("/", handler.StoreOwners)
@@ -181,8 +189,12 @@ func New(cfg Config, deps Dependencies) *App {
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/sales/rating", handler.SalesRating)
 	// The monitoring of all the open stores («АРМ ТУ»): for admins and the roles given «АРМ ТУ».
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.AppAccess(models.AppTerritory)).Get("/sales/stores", handler.StoreMonitor)
+	// The sales of a store by hour (the store card of «АРМ ТУ»).
+	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.AppAccess(models.AppTerritory)).Get("/sales/stores/{id}/hours", handler.StoreHours)
 	// A seller of a store comes in or out (the site of the store; any signed-in user); the favourite stores of the user.
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Post("/sellers/events", handler.SellerEvent)
+	// The last action of the seller chosen on a device of a store (the site, at most every 5 minutes).
+	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Post("/sellers/activity", handler.SellerActivity)
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/favorite_stores", handler.FavoriteStores)
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Put("/favorite_stores", handler.SetFavoriteStores)
 	// Markdowns: a store sends batches and finishes them (any signed-in user of the store); a batch is approved

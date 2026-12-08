@@ -53,6 +53,14 @@ func newScheduler(ctx context.Context, log *slog.Logger, cfg scheduler.Config, d
 	if _, exists := jobs["today_price_changes_sync"]; !exists {
 		jobs["today_price_changes_sync"] = scheduler.JobConfig{Enabled: true, Schedule: "0 * * * *", Timeout: 5 * time.Minute}
 	}
+	// At 23:30 (the time of the stores) the sellers still in the stores are gone out at the time of their last activity:
+	// out of a shift nobody works, a seller who did not press «Выйти» does not stay in till the next day.
+	if closer, ok := db.(sellerCloser); ok {
+		registry["seller_close"] = sellerCloseJob(log, closer, cfg.Timezone)
+		if _, exists := jobs["seller_close"]; !exists {
+			jobs["seller_close"] = scheduler.JobConfig{Enabled: true, Schedule: "30 23 * * *", Timeout: time.Minute}
+		}
+	}
 	if storage, ok := db.(task.Storage); ok {
 		location, e := time.LoadLocation(cfg.Timezone)
 		if e != nil {
@@ -64,6 +72,24 @@ func newScheduler(ctx context.Context, log *slog.Logger, cfg scheduler.Config, d
 		}
 	}
 	return scheduler.New(ctx, log, cfg, registry)
+}
+
+type sellerCloser interface {
+	CloseSellers(context.Context, string) (int64, error)
+}
+
+// sellerCloseJob goes out the sellers still in the stores (see seller_close).
+func sellerCloseJob(log *slog.Logger, closer sellerCloser, tz string) scheduler.Job {
+	return func(ctx context.Context) error {
+		count, err := closer.CloseSellers(ctx, tz)
+		if err != nil {
+			return err
+		}
+		if count > 0 {
+			log.Info("sellers gone out at the end of the day", "count", count)
+		}
+		return nil
+	}
 }
 
 type markdownApprover interface {

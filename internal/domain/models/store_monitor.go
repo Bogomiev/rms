@@ -17,27 +17,53 @@ type StoreMonitor struct {
 // Ecom — the orders delivered today (cancelled aside); LastReceipt — the time of the last receipt ("" — none today);
 // Pace — the share of a day's retail sales the store usually makes by now (last four weeks; nil — too little history).
 type StoreMonitorStore struct {
-	StoreID     string               `json:"store_id"`
-	Code        string               `json:"code"`
-	Name        string               `json:"name"`
-	Address     string               `json:"address"`
-	Plan        *float64             `json:"plan"`
-	MonthPlan   *float64             `json:"month_plan,omitempty"`
-	Retail      SalesChannel         `json:"retail"`
-	Ecom        SalesChannel         `json:"ecom"`
-	LastReceipt string               `json:"last_receipt"`
-	Pace        *float64             `json:"pace"`
-	Tasks       []StoreMonitorTask   `json:"tasks"`
-	Sellers     []StoreMonitorSeller `json:"sellers"`
+	StoreID      string               `json:"store_id"`
+	Code         string               `json:"code"`
+	Name         string               `json:"name"`
+	Address      string               `json:"address"`
+	Status       string               `json:"status"`
+	Region       string               `json:"region"`
+	TU           string               `json:"tu"`
+	Opens        string               `json:"opens"`
+	Closes       string               `json:"closes"`
+	DayOff       bool                 `json:"day_off"`
+	Special      string               `json:"special"`
+	FirstReceipt string               `json:"first_receipt"`
+	Plan         *float64             `json:"plan"`
+	MonthPlan    *float64             `json:"month_plan,omitempty"`
+	Retail       SalesChannel         `json:"retail"`
+	Ecom         SalesChannel         `json:"ecom"`
+	LastReceipt  string               `json:"last_receipt"`
+	Pace         *float64             `json:"pace"`
+	Tasks        []StoreMonitorTask   `json:"tasks"`
+	Sellers      []StoreMonitorSeller `json:"sellers"`
+}
+
+// The store of the monitoring also has (the stores directory): Status — on or opening, Region and TU — the names of
+// its region and territorial manager, Opens/Closes — its hours on the day ("" — not set; a special day overrides),
+// DayOff — a day off, Special — the reason of a special day; FirstReceipt — the time of the first receipt of the day.
+
+// StoreHoursSales is the sales of a store by hour on the day: Fact — the receipts of the hour, Usual — the share of the
+// sales of a day the store usually makes in that hour (the last four weeks).
+type StoreHoursSales struct {
+	StoreID string      `json:"store_id"`
+	Date    string      `json:"date"`
+	Hours   []HourSales `json:"hours"`
+}
+type HourSales struct {
+	Hour  int     `json:"hour"`
+	Fact  float64 `json:"fact"`
+	Usual float64 `json:"usual"`
 }
 
 // StoreMonitorSeller is a seller of the store on the day: In — the time of the first «in», Out — of the «out» after the
-// last «in» ("" — still in).
+// last «in» ("" — still in), Active — of the last action on a device of the store ("" — none that day).
 type StoreMonitorSeller struct {
 	SellerID string `json:"seller_id"`
 	Name     string `json:"name"`
 	In       string `json:"in"`
 	Out      string `json:"out"`
+	Active   string `json:"active"`
 }
 
 // StoreMonitorTask is a task of the day of a store (as the store sees it among its current tasks, done ones too):
