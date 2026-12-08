@@ -50,7 +50,7 @@ func TestGetProductInfo(t *testing.T) {
 				fmt.Fprint(w, tc.body)
 			}))
 			defer server.Close()
-			service, err := New(Config{BaseURL: server.URL, Timeout: time.Second}, nil, nil)
+			service, err := New(Config{BaseURL: server.URL, Timeout: time.Second}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -29,7 +29,7 @@ func TestMarketplaceData(t *testing.T) {
 				w.Write([]byte(tc.body))
 			}))
 			defer server.Close()
-			client, err := onec.New(onec.Config{BaseURL: server.URL, Timeout: time.Second}, nil, nil)
+			client, err := onec.New(onec.Config{BaseURL: server.URL, Timeout: time.Second}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

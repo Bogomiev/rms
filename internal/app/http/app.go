@@ -95,6 +95,7 @@ func New(cfg Config, deps Dependencies) *App {
 	router.Get("/version", handler.Version)
 	router.Get("/discounts", handler.Discounts)
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/products", handler.Products)
+	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/product_hierarchy", handler.ProductHierarchy)
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/stores", handler.Stores)
 
 	router.Route("/admin/stores", func(r chi.Router) {

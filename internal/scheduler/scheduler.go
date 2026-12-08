@@ -59,28 +59,33 @@ func New(parent context.Context, log *slog.Logger, cfg Config, registry map[stri
 	}
 	location, _ := time.LoadLocation(cfg.Timezone)
 	ctx, cancel := context.WithCancel(parent)
-	adapter := cronLogger{log}
-	// Recover inside SkipIfStillRunning ensures a panic releases the overlap guard.
-	runner := cron.New(cron.WithLocation(location), cron.WithLogger(adapter), cron.WithChain(cron.SkipIfStillRunning(adapter), cron.Recover(adapter)))
+	// Registration finishes before cron starts, so the entry names can be read without locking.
+	entries := make(map[cron.EntryID]string)
+	runner := cron.New(cron.WithLocation(location), cron.WithLogger(cronLogger{log: log, entries: entries}))
 	for name, c := range cfg.Jobs {
 		if !c.Enabled {
 			continue
 		}
 		job := registry[name]
-		_, err := runner.AddFunc(c.Schedule, func() {
+		jobLog := log.With("job", name)
+		adapter := cronLogger{log: jobLog}
+		// Recover inside SkipIfStillRunning ensures a panic releases the overlap guard.
+		wrapped := cron.NewChain(cron.SkipIfStillRunning(adapter), cron.Recover(adapter)).Then(cron.FuncJob(func() {
 			if ctx.Err() != nil {
 				return
 			}
 			runCtx, done := context.WithTimeout(ctx, c.Timeout)
 			defer done()
 			if err := job(runCtx); err != nil {
-				log.Error("scheduled job failed", "job", name, "error", err)
+				jobLog.Error("scheduled job failed", "error", err)
 			}
-		})
+		}))
+		id, err := runner.AddJob(c.Schedule, wrapped)
 		if err != nil {
 			cancel()
 			return nil, fmt.Errorf("register job %q: %w", name, err)
 		}
+		entries[id] = name
 	}
 	return &Scheduler{cron: runner, cancel: cancel}, nil
 }
@@ -91,10 +96,28 @@ func (s *Scheduler) Start() { s.cron.Start() }
 // Job implementations must honor context cancellation.
 func (s *Scheduler) Stop() { s.cancel(); <-s.cron.Stop().Done() }
 
-type cronLogger struct{ log *slog.Logger }
+type cronLogger struct {
+	log     *slog.Logger
+	entries map[cron.EntryID]string
+}
 
 func (l cronLogger) Info(msg string, keysAndValues ...interface{}) {
-	l.log.Debug(msg, keysAndValues...)
+	logger := l.log
+	for i := 0; i+1 < len(keysAndValues); i += 2 {
+		id, ok := keysAndValues[i+1].(cron.EntryID)
+		if !ok || keysAndValues[i] != "entry" {
+			continue
+		}
+		if name, ok := l.entries[id]; ok {
+			logger = logger.With("job", name)
+		}
+		break
+	}
+	if msg == "run" {
+		logger.Info(msg, keysAndValues...)
+		return
+	}
+	logger.Debug(msg, keysAndValues...)
 }
 func (l cronLogger) Error(err error, msg string, keysAndValues ...interface{}) {
 	l.log.Error(msg, append(keysAndValues, "error", err)...)

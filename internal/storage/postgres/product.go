@@ -166,41 +166,54 @@ func (s *Storage) DeleteProduct(ctx context.Context, id uuid.UUID) error {
 }
 
 // UpsertProducts writes the entire batch and its barcodes in one transaction.
-// Fields absent from GetGoods (parent_id and marked) are preserved on updates.
 func (s *Storage) UpsertProducts(ctx context.Context, products []models.Product) error {
 	if len(products) == 0 {
 		return nil
-	}
-	values := make([]string, 0, len(products))
-	args := make([]any, 0, len(products)*8)
-	for _, v := range products {
-		images, err := productImages(v.Images)
-		if err != nil {
-			return err
-		}
-		n := len(args)
-		values = append(values, fmt.Sprintf("($%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d)", n+1, n+2, n+3, n+4, n+5, n+6, n+7, n+8))
-		args = append(args, v.ID, v.Code, v.Name, uuid.Nil, v.MarkingType, v.IsWeight, v.IsThermalMode, images)
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, `INSERT INTO products
- (id,code,name,parent_id,marking_type,is_weight,is_thermal_mode,images)
+	if err := upsertProductBatches(ctx, tx, products); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func upsertProductBatches(ctx context.Context, tx *sql.Tx, products []models.Product) error {
+	const batchSize = 250
+	for start := 0; start < len(products); start += batchSize {
+		if err := upsertProductBatch(ctx, tx, products[start:min(start+batchSize, len(products))]); err != nil {
+			return fmt.Errorf("save products at index %d: %w", start, err)
+		}
+	}
+	return nil
+}
+
+func upsertProductBatch(ctx context.Context, tx *sql.Tx, products []models.Product) error {
+	values := make([]string, 0, len(products))
+	args := make([]any, 0, len(products)*9)
+	for _, v := range products {
+		images, err := productImages(v.Images)
+		if err != nil {
+			return err
+		}
+		n := len(args)
+		values = append(values, fmt.Sprintf("($%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d)", n+1, n+2, n+3, n+4, n+5, n+6, n+7, n+8, n+9))
+		args = append(args, v.ID, v.Code, v.Name, v.ParentID, v.Marked, v.MarkingType, v.IsWeight, v.IsThermalMode, images)
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO products
+ (id,code,name,parent_id,marked,marking_type,is_weight,is_thermal_mode,images)
  VALUES `+strings.Join(values, ",")+`
  ON CONFLICT (id) DO UPDATE SET
- code=EXCLUDED.code,name=EXCLUDED.name,marking_type=EXCLUDED.marking_type,
+ code=EXCLUDED.code,name=EXCLUDED.name,parent_id=EXCLUDED.parent_id,marked=EXCLUDED.marked,marking_type=EXCLUDED.marking_type,
  is_weight=EXCLUDED.is_weight,is_thermal_mode=EXCLUDED.is_thermal_mode,images=EXCLUDED.images,
  updated_at=NOW()`, args...)
 	if err != nil {
 		return err
 	}
-	if err = replaceProductBarcodes(ctx, tx, products); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return replaceProductBarcodes(ctx, tx, products)
 }
 
 // Parent rows are locked by the preceding INSERT/UPDATE for the transaction duration.

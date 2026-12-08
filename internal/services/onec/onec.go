@@ -39,24 +39,19 @@ type Stores interface {
 	UpdateStore(context.Context, *models.Store) (*models.Store, error)
 }
 
-type Products interface {
-	UpsertProducts(context.Context, []models.Product) error
-}
-
 type Service struct {
 	inventory Inventory
 	sales     SalesRepository
 	baseURL   string
 	client    *http.Client
 	stores    Stores
-	products  Products
 }
 
-func New(cfg Config, stores Stores, products Products) (*Service, error) {
+func New(cfg Config, stores Stores) (*Service, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	return &Service{baseURL: strings.TrimRight(cfg.BaseURL, "/") + "/", client: &http.Client{Timeout: cfg.Timeout}, stores: stores, products: products}, nil
+	return &Service{baseURL: strings.TrimRight(cfg.BaseURL, "/") + "/", client: &http.Client{Timeout: cfg.Timeout}, stores: stores}, nil
 }
 
 // Do sends a request relative to the configured PAPI base URL. The caller closes the response body.
