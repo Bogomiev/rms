@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/lib/pq"
 	"rms/internal/domain/models"
 	"rms/internal/storage"
 )
@@ -34,34 +35,86 @@ func affected(result sql.Result, err error) error {
 	}
 	return nil
 }
-func (s *Storage) Roles(ctx context.Context, page models.UserPage) ([]models.Role, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id,name FROM roles ORDER BY id LIMIT $1 OFFSET $2", page.Limit, page.Offset)
-	if err != nil {
-		return nil, err
-	}
+
+// roleColumns are the columns of a role with its applications (r — the roles, grouped by r.id).
+const roleColumns = "r.id,r.name,r.title,r.description,COALESCE(array_agg(ra.app ORDER BY ra.app) FILTER (WHERE ra.app IS NOT NULL),'{}')"
+
+func scanRoles(rows *sql.Rows) ([]models.Role, error) {
 	defer rows.Close()
 	out := []models.Role{}
 	for rows.Next() {
 		var v models.Role
-		if err = rows.Scan(&v.ID, &v.Name); err != nil {
+		if err := rows.Scan(&v.ID, &v.Name, &v.Title, &v.Description, pq.Array(&v.Apps)); err != nil {
 			return nil, err
+		}
+		if v.Apps == nil {
+			v.Apps = []string{}
 		}
 		out = append(out, v)
 	}
 	return out, rows.Err()
 }
+func (s *Storage) Roles(ctx context.Context, page models.UserPage) ([]models.Role, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+roleColumns+" FROM roles r LEFT JOIN role_apps ra ON ra.role_id=r.id GROUP BY r.id ORDER BY r.id LIMIT $1 OFFSET $2", page.Limit, page.Offset)
+	if err != nil {
+		return nil, err
+	}
+	return scanRoles(rows)
+}
 func (s *Storage) Role(ctx context.Context, id int64) (models.Role, error) {
-	var v models.Role
-	err := s.db.QueryRowContext(ctx, "SELECT id,name FROM roles WHERE id=$1", id).Scan(&v.ID, &v.Name)
-	return v, personnelError(err)
+	rows, err := s.db.QueryContext(ctx, "SELECT "+roleColumns+" FROM roles r LEFT JOIN role_apps ra ON ra.role_id=r.id WHERE r.id=$1 GROUP BY r.id", id)
+	if err != nil {
+		return models.Role{}, err
+	}
+	list, err := scanRoles(rows)
+	if err != nil {
+		return models.Role{}, err
+	}
+	if len(list) == 0 {
+		return models.Role{}, storage.ErrNotFound
+	}
+	return list[0], nil
 }
-func (s *Storage) AddRole(ctx context.Context, name string) (int64, error) {
-	var id int64
-	err := s.db.QueryRowContext(ctx, "INSERT INTO roles(name) VALUES($1) RETURNING id", name).Scan(&id)
-	return id, personnelError(err)
+func (s *Storage) AddRole(ctx context.Context, in models.RoleInput) (int64, error) {
+	return s.writeRole(ctx, 0, in)
 }
-func (s *Storage) SaveRole(ctx context.Context, id int64, name string) error {
-	return affected(s.db.ExecContext(ctx, "UPDATE roles SET name=$2 WHERE id=$1", id, name))
+func (s *Storage) SaveRole(ctx context.Context, id int64, in models.RoleInput) error {
+	_, err := s.writeRole(ctx, id, in)
+	return err
+}
+
+// writeRole adds a role (id 0) or changes one; the applications are replaced when given.
+func (s *Storage) writeRole(ctx context.Context, id int64, in models.RoleInput) (int64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	if id == 0 {
+		err = tx.QueryRowContext(ctx, "INSERT INTO roles(name,title,description) VALUES($1,$2,$3) RETURNING id", in.Name, in.Title, in.Description).Scan(&id)
+	} else {
+		err = affected(tx.ExecContext(ctx, "UPDATE roles SET name=$2,title=$3,description=$4 WHERE id=$1", id, in.Name, in.Title, in.Description))
+	}
+	if err != nil {
+		return 0, personnelError(err)
+	}
+	if in.Apps != nil {
+		if _, err = tx.ExecContext(ctx, "DELETE FROM role_apps WHERE role_id=$1", id); err != nil {
+			return 0, personnelError(err)
+		}
+		if _, err = tx.ExecContext(ctx, "INSERT INTO role_apps(role_id,app) SELECT $1,unnest($2::text[]) ON CONFLICT DO NOTHING", id, pq.Array(*in.Apps)); err != nil {
+			return 0, personnelError(err)
+		}
+	}
+	return id, personnelError(tx.Commit())
+}
+
+// UserHasApp reports whether a role of the position of the user opens the application.
+func (s *Storage) UserHasApp(ctx context.Context, user int64, app string) (bool, error) {
+	var ok bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users u JOIN position_roles pr ON pr.position_id=u.position
+ JOIN role_apps ra ON ra.role_id=pr.role_id WHERE u.id=$1 AND ra.app=$2)`, user, app).Scan(&ok)
+	return ok, err
 }
 func (s *Storage) DeleteRole(ctx context.Context, id int64) error {
 	return affected(s.db.ExecContext(ctx, "DELETE FROM roles WHERE id=$1", id))
@@ -95,21 +148,14 @@ func (s *Storage) Position(ctx context.Context, id int64) (models.Position, erro
 	v.Roles, err = s.positionRoles(ctx, id)
 	return v, err
 }
+
+// positionRoles are the roles of a position with their applications (the signed-in user gets them).
 func (s *Storage) positionRoles(ctx context.Context, id int64) ([]models.Role, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT r.id,r.name FROM roles r JOIN position_roles pr ON pr.role_id=r.id WHERE pr.position_id=$1 ORDER BY r.id", id)
+	rows, err := s.db.QueryContext(ctx, "SELECT "+roleColumns+" FROM roles r JOIN position_roles pr ON pr.role_id=r.id LEFT JOIN role_apps ra ON ra.role_id=r.id WHERE pr.position_id=$1 GROUP BY r.id ORDER BY r.id", id)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []models.Role{}
-	for rows.Next() {
-		var v models.Role
-		if err = rows.Scan(&v.ID, &v.Name); err != nil {
-			return nil, err
-		}
-		out = append(out, v)
-	}
-	return out, rows.Err()
+	return scanRoles(rows)
 }
 func (s *Storage) AddPosition(ctx context.Context, in models.PositionInput) (int64, error) {
 	return s.writePosition(ctx, 0, in)

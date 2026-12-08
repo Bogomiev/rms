@@ -10,6 +10,7 @@ import (
 	"time"
 
 	hdlr "rms/internal/app/http/handler"
+	"rms/internal/domain/models"
 
 	mwLogger "rms/internal/http-server/middleware/logger"
 
@@ -48,6 +49,7 @@ type Dependencies struct {
 	Markdowns   hdlr.MarkdownService
 	SalesPlans  hdlr.SalesPlanService
 	Territory   hdlr.TerritoryService
+	StoreDir    hdlr.StoreDirectoryService
 	PriceTags   hdlr.PriceTagService
 	Prices      hdlr.PriceService
 	Stocks      hdlr.StockService
@@ -76,6 +78,7 @@ func New(cfg Config, deps Dependencies) *App {
 	handler.ConfigureMarkdowns(deps.Markdowns)
 	handler.ConfigureSalesPlans(deps.SalesPlans)
 	handler.ConfigureTerritory(deps.Territory)
+	handler.ConfigureStoreDirectory(deps.StoreDir)
 	handler.ConfigurePriceTags(deps.PriceTags)
 	handler.ConfigureProductInfo(deps.ProductInfo, deps.Marketplace)
 	handler.ConfigureFiles(deps.Files)
@@ -97,10 +100,21 @@ func New(cfg Config, deps Dependencies) *App {
 	router.Route("/admin/stores", func(r chi.Router) {
 		r.Use(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth))
 		r.Get("/", handler.AdminStores)
-		r.Put("/{id}", handler.UpdateStoreSalePointTag)
+		r.Put("/", handler.PatchStores)
+		r.Put("/{id}", handler.PatchStore)
+	})
+	// The stores directory of the administration: the stores with the status, the format, the region, the territorial
+	// manager, the owner, the hours and the special days; the owners of the stores.
+	router.With(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth)).Get("/admin/store_directory", handler.StoreDirectory)
+	router.Route("/admin/store_owners", func(r chi.Router) {
+		r.Use(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth))
+		r.Get("/", handler.StoreOwners)
+		r.Post("/", handler.SaveStoreOwner)
+		r.Put("/{id}", handler.SaveStoreOwner)
+		r.Delete("/{id}", handler.DeleteStoreOwner)
 	})
 
-	// Stopper management is a separate service for admins and users with the manager role.
+	// Stopper management is a separate service for admins and the roles given «Стопперы» (the manager role).
 	router.Route("/stoppers", func(r chi.Router) {
 		r.Use(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.StopperManagerOnly)
 		r.Get("/", handler.StopperList)
@@ -113,10 +127,11 @@ func New(cfg Config, deps Dependencies) *App {
 		r.Put("/positions/period", handler.SetPositionsPeriod)
 		r.Get("/products", handler.StopperProducts)
 	})
-	// The equipment (storage groups, equipment types and models, units in the stores) is for admins only;
-	// the manager role manages stoppers but not the equipment.
+	// The equipment (storage groups, equipment types and models, units in the stores): for admins and the roles given
+	// «Оборудование» in the administration.
+	equipment := []func(http.Handler) http.Handler{hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.AppAccess(models.AppEquipment)}
 	router.Route("/storage_groups", func(r chi.Router) {
-		r.Use(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth))
+		r.Use(equipment...)
 		r.Get("/", handler.StorageGroupList)
 		r.Post("/", handler.CreateStorageGroup)
 		r.Get("/products", handler.StorageGroupProducts)
@@ -125,14 +140,14 @@ func New(cfg Config, deps Dependencies) *App {
 		r.Delete("/{id}", handler.DeleteStorageGroup)
 	})
 	router.Route("/equipment_types", func(r chi.Router) {
-		r.Use(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth))
+		r.Use(equipment...)
 		r.Get("/", handler.EquipmentTypeList)
 		r.Post("/", handler.CreateEquipmentType)
 		r.Put("/{id}", handler.SaveEquipmentType)
 		r.Delete("/{id}", handler.DeleteEquipmentType)
 	})
 	router.Route("/equipment_models", func(r chi.Router) {
-		r.Use(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth))
+		r.Use(equipment...)
 		r.Get("/", handler.EquipmentModelList)
 		r.Post("/", handler.CreateEquipmentModel)
 		r.Put("/{id}", handler.SaveEquipmentModel)
@@ -140,16 +155,17 @@ func New(cfg Config, deps Dependencies) *App {
 	})
 	// Units of equipment in the stores: GET /?store_id= lists the units of a store, /stores — the stores with their counts.
 	router.Route("/store_equipment", func(r chi.Router) {
-		r.Use(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth))
+		r.Use(equipment...)
 		r.Get("/", handler.StoreEquipmentList)
 		r.Get("/stores", handler.EquipmentStoreList)
 		r.Post("/", handler.CreateStoreEquipment)
 		r.Put("/{id}", handler.SaveStoreEquipment)
 		r.Delete("/{id}", handler.DeleteStoreEquipment)
 	})
-	// Sales plans of the stores by month are for admins only: uploaded from Excel and corrected by hand.
+	// Sales plans of the stores by month: uploaded from Excel and corrected by hand; for admins and the roles given
+	// «Планы продаж».
 	router.Route("/sales_plans", func(r chi.Router) {
-		r.Use(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth))
+		r.Use(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.AppAccess(models.AppSalesPlans))
 		r.Get("/", handler.SalesPlanYear)
 		r.Get("/log", handler.SalesPlanLog)
 		r.Get("/days", handler.SalesPlanDays)
@@ -163,8 +179,8 @@ func New(cfg Config, deps Dependencies) *App {
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/sales/store", handler.StoreSales)
 	// The rating of the stores of the network since the 1st, for the widget (any signed-in user).
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/sales/rating", handler.SalesRating)
-	// The monitoring of all the open stores today (the office app «Мониторинг магазинов», admins only for now).
-	router.With(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth)).Get("/sales/stores", handler.StoreMonitor)
+	// The monitoring of all the open stores («АРМ ТУ»): for admins and the roles given «АРМ ТУ».
+	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.AppAccess(models.AppTerritory)).Get("/sales/stores", handler.StoreMonitor)
 	// A seller of a store comes in or out (the site of the store; any signed-in user); the favourite stores of the user.
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Post("/sellers/events", handler.SellerEvent)
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/favorite_stores", handler.FavoriteStores)

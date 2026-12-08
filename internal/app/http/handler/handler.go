@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"github.com/google/uuid"
 	"rms/internal/domain/models"
 	"rms/internal/token"
 	"time"
@@ -43,6 +42,7 @@ type Handler struct {
 	markdowns       MarkdownService
 	salesPlans      SalesPlanService
 	territory       TerritoryService
+	storeDirectory  StoreDirectoryService
 	priceTags       PriceTagService
 	prices          PriceService
 	stocks          StockService
@@ -66,7 +66,6 @@ type ProductService interface {
 }
 type StoreService interface {
 	Stores(context.Context) (models.StoresResponse, error)
-	UpdateStoreSalePointTag(context.Context, uuid.UUID, string) (*models.Store, error)
 }
 
 func (h *Handler) Configure(products ProductService, stores StoreService, accessTTL, refreshTTL time.Duration) {

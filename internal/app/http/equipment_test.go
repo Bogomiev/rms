@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,12 +20,22 @@ type equipmentAuth struct{ hdlr.AuthService }
 
 func (equipmentAuth) ValidateAccess(context.Context, *token.UserClaims) error { return nil }
 
+// appRoles gives user 3 the applications of its roles; the others have none.
+type appRoles struct {
+	hdlr.RoleService
+	apps []string
+}
+
+func (r appRoles) HasApp(_ context.Context, user int64, app string) (bool, error) {
+	return user == 3 && slices.Contains(r.apps, app), nil
+}
+
 // The equipment (storage groups, equipment types and models, units in the stores) and the sales plans are for
-// admins only: a signed-in user without the admin role (a manager, a store employee) is refused, an anonymous
-// request is not signed in.
+// admins and the roles given the application: a signed-in user without it (a manager, a store employee) is refused,
+// an anonymous request is not signed in.
 func TestEquipmentIsForAdminsOnly(t *testing.T) {
 	maker := token.NewJWTMaker("key")
-	a := New(Config{}, Dependencies{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Tokens: maker, Auth: equipmentAuth{}})
+	a := New(Config{}, Dependencies{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Tokens: maker, Auth: equipmentAuth{}, Roles: appRoles{apps: []string{"equipment", "territory"}}})
 	access, claims, err := maker.CreateToken(2, "manager", false, time.Minute, token.Access, "session")
 	if err != nil {
 		t.Fatal(err)
@@ -51,6 +62,24 @@ func TestEquipmentIsForAdminsOnly(t *testing.T) {
 			if w.Code != want {
 				t.Errorf("%s %s signed in %v: %d %s", tc.method, tc.path, signedIn, w.Code, w.Body.String())
 			}
+		}
+	}
+	// A user whose role gives «Оборудование» and «АРМ ТУ» passes the check of the access to them, not to «Планы продаж».
+	given, givenClaims, err := maker.CreateToken(3, "tu", false, time.Minute, token.Access, "session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path string
+		open bool
+	}{{"/equipment_types/", true}, {"/store_equipment/stores", true}, {"/sales/stores", true}, {"/sales_plans/?year=2026", false}} {
+		r := httptest.NewRequest("GET", tc.path, nil)
+		r.AddCookie(&http.Cookie{Name: "access_token", Value: given})
+		r.Header.Set("X-CSRF-Token", givenClaims.CSRFToken)
+		w := httptest.NewRecorder()
+		a.hTTPServer.Handler.ServeHTTP(w, r)
+		if refused := w.Code == http.StatusForbidden || w.Code == http.StatusUnauthorized; refused == tc.open {
+			t.Errorf("%s with the apps of the role: %d", tc.path, w.Code)
 		}
 	}
 	// The dashboard widget of a store needs a signed-in user.

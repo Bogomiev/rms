@@ -1,14 +1,26 @@
 package handler
 
 import (
+	"context"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
 	"rms/internal/domain/models"
 	"rms/internal/services"
 )
+
+// StoreDirectoryService serves the stores directory of the administration.
+type StoreDirectoryService interface {
+	Directory(context.Context) (models.StoreDirectory, error)
+	PatchStores(context.Context, []string, models.StorePatch) ([]models.DirectoryStore, error)
+	Owners(context.Context) ([]models.StoreOwner, error)
+	SaveOwner(context.Context, models.StoreOwner) (models.StoreOwner, error)
+	DeleteOwner(context.Context, int64) error
+}
+
+func (h *Handler) ConfigureStoreDirectory(s StoreDirectoryService) { h.storeDirectory = s }
 
 type adminStore struct {
 	models.Store
@@ -33,26 +45,85 @@ func (h *Handler) AdminStores(w http.ResponseWriter, r *http.Request) {
 	resourceResponse(w, r, items)
 }
 
-func (h *Handler) UpdateStoreSalePointTag(w http.ResponseWriter, r *http.Request) {
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil || id == uuid.Nil {
-		writeServiceError(w, r, services.ErrInvalid)
-		return
-	}
-	var input struct {
-		SalePointTag *string `json:"sale_point_tag"`
-	}
-	if !decodeRequest(w, r, &input) {
-		return
-	}
-	if input.SalePointTag == nil {
-		writeServiceError(w, r, services.ErrInvalid)
-		return
-	}
-	store, err := h.storeService.UpdateStoreSalePointTag(r.Context(), id, *input.SalePointTag)
+// StoreDirectory is the stores directory: {stores, owners, users}.
+func (h *Handler) StoreDirectory(w http.ResponseWriter, r *http.Request) {
+	v, err := h.storeDirectory.Directory(r.Context())
 	if err != nil {
 		writeServiceError(w, r, err)
 		return
 	}
-	resourceResponse(w, r, toAdminStore(*store))
+	resourceResponse(w, r, v)
+}
+
+// PatchStore changes a store (the fields given; {sale_point_tag} as before) and returns it changed.
+func (h *Handler) PatchStore(w http.ResponseWriter, r *http.Request) {
+	var in models.StorePatch
+	if !decodeRequest(w, r, &in) {
+		return
+	}
+	v, err := h.storeDirectory.PatchStores(r.Context(), []string{chi.URLParam(r, "id")}, in)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	if len(v) != 1 {
+		writeServiceError(w, r, services.ErrNotFound)
+		return
+	}
+	resourceResponse(w, r, v[0])
+}
+
+// PatchStores changes several stores at once: {ids, ...the fields to change}; returns them changed.
+func (h *Handler) PatchStores(w http.ResponseWriter, r *http.Request) {
+	var in models.StoresPatch
+	if !decodeRequest(w, r, &in) {
+		return
+	}
+	v, err := h.storeDirectory.PatchStores(r.Context(), in.IDs, in.StorePatch)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	resourceResponse(w, r, v)
+}
+
+func (h *Handler) StoreOwners(w http.ResponseWriter, r *http.Request) {
+	v, err := h.storeDirectory.Owners(r.Context())
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	resourceResponse(w, r, v)
+}
+
+// SaveStoreOwner adds (POST) or changes (PUT /{id}) an owner: {name, legal_entity, franchise}.
+func (h *Handler) SaveStoreOwner(w http.ResponseWriter, r *http.Request) {
+	var in models.StoreOwner
+	if !decodeRequest(w, r, &in) {
+		return
+	}
+	in.ID = 0
+	if id := chi.URLParam(r, "id"); id != "" {
+		v, err := strconv.ParseInt(id, 10, 64)
+		if err != nil || v <= 0 {
+			writeServiceError(w, r, services.ErrInvalid)
+			return
+		}
+		in.ID = v
+	}
+	v, err := h.storeDirectory.SaveOwner(r.Context(), in)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	resourceResponse(w, r, v)
+}
+
+func (h *Handler) DeleteStoreOwner(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeServiceError(w, r, services.ErrInvalid)
+		return
+	}
+	stopperResult(w, r, h.storeDirectory.DeleteOwner(r.Context(), id))
 }
