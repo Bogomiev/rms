@@ -5,9 +5,10 @@ import "time"
 // StoreDirectory is the stores directory of the administration: the stores with what the administration adds to them,
 // the owners and the users to choose the territorial manager from.
 type StoreDirectory struct {
-	Stores []DirectoryStore     `json:"stores"`
-	Owners []StoreOwner         `json:"owners"`
-	Users  []StoreDirectoryUser `json:"users"`
+	Stores  []DirectoryStore     `json:"stores"`
+	Owners  []StoreOwner         `json:"owners"`
+	Regions []Region             `json:"regions"`
+	Users   []StoreDirectoryUser `json:"users"`
 }
 
 // DirectoryStore is a store of the directory: the columns of 1C (read-only) and of the administration.
@@ -18,7 +19,7 @@ type DirectoryStore struct {
 	Status      string            `json:"status"`
 	StatusDate  string            `json:"status_date"`
 	Format      string            `json:"format"`
-	Region      string            `json:"region"`
+	Region      *int64            `json:"region_id"`
 	TU          *int64            `json:"tu_user_id"`
 	Owner       *int64            `json:"owner_id"`
 	Hours       *StoreHours       `json:"hours"`
@@ -37,6 +38,13 @@ type StoreSpecialDay struct {
 	Reason string `json:"reason"`
 }
 
+// Region is a region of the stores (a directory of the administration); Stores — how many stores it has.
+type Region struct {
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	Stores int    `json:"stores"`
+}
+
 // StoreOwner is the owner of stores: the own network or a franchisee.
 type StoreOwner struct {
 	ID          int64  `json:"id"`
@@ -52,14 +60,14 @@ type StoreDirectoryUser struct {
 	Position string `json:"position"`
 }
 
-// StorePatch changes stores: a missing field (null) stays as it is. TU and Owner 0, Format, Region and StatusDate ""
+// StorePatch changes stores: a missing field (null) stays as it is. TU, Owner and Region 0, Format and StatusDate ""
 // clear the value; Hours with all the days null — the hours are not set; SpecialDays replace the special days.
 type StorePatch struct {
 	SalePointTag *string            `json:"sale_point_tag"`
 	Status       *string            `json:"status"`
 	StatusDate   *string            `json:"status_date"`
 	Format       *string            `json:"format"`
-	Region       *string            `json:"region"`
+	Region       *int64             `json:"region_id"`
 	TU           *int64             `json:"tu_user_id"`
 	Owner        *int64             `json:"owner_id"`
 	Hours        *StoreHours        `json:"hours"`

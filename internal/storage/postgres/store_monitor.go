@@ -3,9 +3,11 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"time"
 
 	"rms/internal/domain/models"
+	"rms/internal/storage"
 )
 
 // StoreMonitor reads the monitoring of the stores: every open store with its sales today by channel against the plan
@@ -56,11 +58,37 @@ func (s *Storage) StoreMonitor(ctx context.Context, tz, period string) (models.S
 		return rows.Err()
 	}
 
-	err := each(`SELECT id::text,code,name,address FROM stores s WHERE NOT `+closedStore("s")+`
- ORDER BY NULLIF(substring(name from '^[0-9]+'),'')::bigint NULLS LAST,name`, nil, func(r *sql.Rows) error {
+	// The open stores (not closed in 1C, not archived in the directory) with their region, manager and hours of the day.
+	weekday := (int(today.Weekday()) + 6) % 7
+	err := each(`SELECT s.id::text,s.code,s.name,s.address,s.status,COALESCE(r.name,''),COALESCE(u.name,''),s.hours,
+ sd.is_open,COALESCE(to_char(sd.opens,'HH24:MI'),''),COALESCE(to_char(sd.closes,'HH24:MI'),''),COALESCE(sd.reason,'')
+ FROM stores s LEFT JOIN regions r ON r.id=s.region_id LEFT JOIN users u ON u.id=s.tu_user_id
+ LEFT JOIN store_special_days sd ON sd.store_id=s.id AND sd.day=$1::date
+ WHERE NOT `+closedStore("s")+` AND s.status<>'arch'
+ ORDER BY NULLIF(substring(s.name from '^[0-9]+'),'')::bigint NULLS LAST,s.name`, []any{day}, func(r *sql.Rows) error {
 		v := models.StoreMonitorStore{Tasks: []models.StoreMonitorTask{}, Sellers: []models.StoreMonitorSeller{}}
-		if err := r.Scan(&v.StoreID, &v.Code, &v.Name, &v.Address); err != nil {
+		var hours []byte
+		var special sql.NullBool
+		var opens, closes string
+		if err := r.Scan(&v.StoreID, &v.Code, &v.Name, &v.Address, &v.Status, &v.Region, &v.TU, &hours, &special, &opens, &closes, &v.Special); err != nil {
 			return err
+		}
+		switch {
+		case special.Valid:
+			v.DayOff, v.Opens, v.Closes = !special.Bool, opens, closes
+			if v.Special == "" {
+				v.Special = "особый день"
+			}
+		case len(hours) > 0:
+			var h models.StoreHours
+			if err := json.Unmarshal(hours, &h); err != nil {
+				return err
+			}
+			if d := h[weekday]; d != nil {
+				v.Opens, v.Closes = d[0], d[1]
+			} else {
+				v.DayOff = true
+			}
 		}
 		index[v.StoreID] = len(out.Stores)
 		out.Stores = append(out.Stores, v)
@@ -70,17 +98,17 @@ func (s *Storage) StoreMonitor(ctx context.Context, tz, period string) (models.S
 		return out, err
 	}
 
-	// Retail: the receipts of the period and the time of the last one today.
+	// Retail: the receipts of the period and the times of the first and the last one of the day.
 	err = each(`SELECT store_id::text,COALESCE(sum(amount),0)::float8,count(*),COALESCE(sum(number_items),0),
- COALESCE(to_char(max(date) FILTER (WHERE date>=$3::date),'HH24:MI'),'')
+ COALESCE(to_char(max(date) FILTER (WHERE date>=$3::date),'HH24:MI'),''),COALESCE(to_char(min(date) FILTER (WHERE date>=$3::date),'HH24:MI'),'')
  FROM receipts WHERE date>=$1::date AND date<$2::date AND store_id IS NOT NULL GROUP BY store_id`, []any{from, next, day}, func(r *sql.Rows) error {
-		var id, last string
+		var id, last, first string
 		var c models.SalesChannel
-		if err := r.Scan(&id, &c.Sum, &c.Count, &c.Lines, &last); err != nil {
+		if err := r.Scan(&id, &c.Sum, &c.Count, &c.Lines, &last, &first); err != nil {
 			return err
 		}
 		if v := store(id); v != nil {
-			v.Retail, v.LastReceipt = c, last
+			v.Retail, v.LastReceipt, v.FirstReceipt = c, last, first
 		}
 		return nil
 	})
@@ -185,6 +213,23 @@ func (s *Storage) StoreMonitor(ctx context.Context, tz, period string) (models.S
 		return out, err
 	}
 
+	// The activity of the sellers that day: the last action; a seller with actions but no badge scanned that day (chosen
+	// on the device the day before) is shown too.
+	err = each(`SELECT store_id::text,seller_id,seller_name,to_char(last_at,'HH24:MI') FROM seller_activity WHERE day=$1::date ORDER BY store_id,last_at`,
+		[]any{day}, func(r *sql.Rows) error {
+			var id, seller, name, at string
+			if err := r.Scan(&id, &seller, &name, &at); err != nil {
+				return err
+			}
+			if v := store(id); v != nil {
+				v.Sellers = sellerActivity(v.Sellers, seller, name, at)
+			}
+			return nil
+		})
+	if err != nil {
+		return out, err
+	}
+
 	// The tasks of the day as the stores see them (TaskCurrent), done ones too: started today, and the open
 	// «Стопперы» and «Печать ценников» of earlier days; «Печать ценников» while it has tags to print or printed today.
 	// Yesterday: the tasks started that day as they ended («Печать ценников» is a standing task: not a task of a day).
@@ -219,6 +264,17 @@ func (s *Storage) StoreMonitor(ctx context.Context, tz, period string) (models.S
 	return out, err
 }
 
+// sellerActivity puts the last action of a seller into the sellers of a store (a seller not among them is added).
+func sellerActivity(list []models.StoreMonitorSeller, seller, name, at string) []models.StoreMonitorSeller {
+	for i := range list {
+		if list[i].SellerID == seller {
+			list[i].Active = at
+			return list
+		}
+	}
+	return append(list, models.StoreMonitorSeller{SellerID: seller, Name: name, Active: at})
+}
+
 // sellerEvent takes an event of a seller into the sellers of a store: the first «in» is the time the seller came in, an
 // «out» after it the time the seller went out; an «in» after an «out» brings the seller back in.
 func sellerEvent(list []models.StoreMonitorSeller, seller, name, kind, at string) []models.StoreMonitorSeller {
@@ -238,4 +294,35 @@ func sellerEvent(list []models.StoreMonitorSeller, seller, name, kind, at string
 		v.In, v.Out = "", at
 	}
 	return append(list, v)
+}
+
+// StoreHoursSales is the sales of a store by hour on the day (the time of the stores): the receipts of every hour and the
+// share of the sales of a day the store usually makes in it (the last four weeks before the day).
+func (s *Storage) StoreHoursSales(ctx context.Context, store, day string) (models.StoreHoursSales, error) {
+	out := models.StoreHoursSales{StoreID: store, Date: day, Hours: []models.HourSales{}}
+	var exists bool
+	if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM stores WHERE id=$1::uuid)", store).Scan(&exists); err != nil {
+		return out, err
+	}
+	if !exists {
+		return out, storage.ErrNotFound
+	}
+	rows, err := s.db.QueryContext(ctx, `WITH f AS (SELECT extract(hour FROM date)::int h,sum(amount) s FROM receipts
+  WHERE store_id=$1::uuid AND date>=$2::date AND date<$2::date+1 GROUP BY 1),
+ d AS (SELECT extract(hour FROM date)::int h,sum(amount) s FROM receipts WHERE store_id=$1::uuid AND date>=$2::date-28 AND date<$2::date GROUP BY 1),
+ t AS (SELECT NULLIF(sum(s),0) total FROM d)
+ SELECT g.h,COALESCE(f.s,0)::float8,COALESCE(d.s/t.total,0)::float8 FROM generate_series(0,23) g(h)
+ LEFT JOIN f ON f.h=g.h LEFT JOIN d ON d.h=g.h CROSS JOIN t ORDER BY g.h`, store, day)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var v models.HourSales
+		if err := rows.Scan(&v.Hour, &v.Fact, &v.Usual); err != nil {
+			return out, err
+		}
+		out.Hours = append(out.Hours, v)
+	}
+	return out, rows.Err()
 }
