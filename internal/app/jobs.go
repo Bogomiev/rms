@@ -12,16 +12,15 @@ import (
 type storeSyncer interface {
 	price.TodayPriceChangesSource
 	SyncStores(context.Context) error
-	SyncGoods(context.Context) error
 	SyncPrices(context.Context) error
 	SyncStocks(context.Context) error
 }
 
-func newScheduler(ctx context.Context, log *slog.Logger, cfg scheduler.Config, db sessionCleaner, oneC storeSyncer, prices *price.Service, queueJob, returnStatusJob, salesJob, markdownJob scheduler.Job) (*scheduler.Scheduler, error) {
+func newScheduler(ctx context.Context, log *slog.Logger, cfg scheduler.Config, db sessionCleaner, oneC storeSyncer, prices *price.Service, goodsJob, queueJob, returnStatusJob, salesJob, markdownJob scheduler.Job) (*scheduler.Scheduler, error) {
 	registry := map[string]scheduler.Job{
 		"session_cleanup":   sessionCleanupJob(log, db),
 		"store_sync":        oneC.SyncStores,
-		"goods_sync":        oneC.SyncGoods,
+		"goods_sync":        goodsJob,
 		"prices_sync":       oneC.SyncPrices,
 		"stocks_sync_close": oneC.SyncStocks,
 		"stocks_sync":       oneC.SyncStocks,

@@ -5,6 +5,8 @@ import (
 	"rms/internal/domain/models"
 	"rms/internal/token"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 type AuthService interface {
@@ -62,6 +64,7 @@ func NewHandler(auth AuthService, user UserService) *Handler {
 }
 
 type ProductService interface {
+	SearchProductHierarchy(context.Context, *uuid.UUID) ([]models.ProductHierarchy, error)
 	SearchProducts(context.Context, models.ProductFilter) ([]models.Product, error)
 }
 type StoreService interface {

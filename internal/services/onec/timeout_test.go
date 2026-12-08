@@ -21,7 +21,7 @@ func TestSharedBodyTimeout(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	svc, err := New(Config{BaseURL: server.URL, Timeout: 50 * time.Millisecond}, nil, nil)
+	svc, err := New(Config{BaseURL: server.URL, Timeout: 50 * time.Millisecond}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

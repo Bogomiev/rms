@@ -10,6 +10,12 @@ import (
 )
 
 type ProductStorage interface {
+	SaveGoods(context.Context, models.Goods) error
+	SearchProductHierarchy(context.Context, *uuid.UUID) ([]models.ProductHierarchy, error)
+	ProductHierarchy(context.Context, *uuid.UUID) ([]models.ProductHierarchy, error)
+	AddProductHierarchy(context.Context, []models.ProductHierarchy) error
+	UpdateProductHierarchy(context.Context, []models.ProductHierarchy) error
+	DeleteProductHierarchy(context.Context, []uuid.UUID) error
 	UpsertProducts(context.Context, []models.Product) error
 	Products(context.Context) ([]models.Product, error)
 	GetProduct(context.Context, uuid.UUID) (*models.Product, error)

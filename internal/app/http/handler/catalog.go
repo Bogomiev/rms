@@ -25,6 +25,19 @@ func (h *Handler) Products(w http.ResponseWriter, r *http.Request) {
 	render.JSON(w, r, data)
 }
 
+func (h *Handler) ProductHierarchy(w http.ResponseWriter, r *http.Request) {
+	f, ok := productFilter(w, r)
+	if !ok {
+		return
+	}
+	data, err := h.productService.SearchProductHierarchy(r.Context(), f.ID)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	render.JSON(w, r, data)
+}
+
 // storeData is a store of the catalog; PriceTypePromo is its promotional price type in 1C (the region of its
 // promotions: the stoppers management finds the same promotion in other regions by it).
 type storeData struct {

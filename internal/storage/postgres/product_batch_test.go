@@ -34,7 +34,7 @@ func TestUpsertProducts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated.ParentID != existing.ParentID || !updated.Marked || updated.Name != products[0].Name || !reflect.DeepEqual(updated.Barcodes, products[0].Barcodes) {
+	if updated.ParentID != products[0].ParentID || updated.Marked != products[0].Marked || updated.Name != products[0].Name || !reflect.DeepEqual(updated.Barcodes, products[0].Barcodes) {
 		t.Fatalf("unexpected product: %+v", updated)
 	}
 	// A failed statement must leave every product in this batch unchanged.

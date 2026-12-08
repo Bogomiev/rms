@@ -32,7 +32,7 @@ func TestGetTodayPriceChanges(t *testing.T) {
 				fmt.Fprint(w, tc.body)
 			}))
 			defer server.Close()
-			svc, err := New(Config{BaseURL: server.URL, Timeout: time.Second}, nil, nil)
+			svc, err := New(Config{BaseURL: server.URL, Timeout: time.Second}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

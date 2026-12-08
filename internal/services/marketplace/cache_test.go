@@ -22,7 +22,7 @@ func TestCacheConcurrentRefreshExpiryAndIsolation(t *testing.T) {
 		w.Write([]byte(`{"code":0,"mess":"","data":{"Eshop":{"name":"original"}}}`))
 	}))
 	defer server.Close()
-	client, _ := onec.New(onec.Config{BaseURL: server.URL, Timeout: time.Second}, nil, nil)
+	client, _ := onec.New(onec.Config{BaseURL: server.URL, Timeout: time.Second}, nil)
 	s := New(client)
 	var wg sync.WaitGroup
 	for i := 0; i < 12; i++ {
@@ -69,7 +69,7 @@ func TestCacheDoesNotStoreErrors(t *testing.T) {
 	for _, body := range []string{`{"code":1,"mess":"failed"}`, `broken`} {
 		var calls int
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++; w.Write([]byte(body)) }))
-		client, _ := onec.New(onec.Config{BaseURL: server.URL, Timeout: time.Second}, nil, nil)
+		client, _ := onec.New(onec.Config{BaseURL: server.URL, Timeout: time.Second}, nil)
 		s := New(client)
 		for i := 0; i < 2; i++ {
 			s.MarketplaceData(context.Background())

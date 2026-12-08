@@ -57,7 +57,7 @@ func TestSyncStores(t *testing.T) {
 			}))
 			defer server.Close()
 			stores := &fakeStores{failure: tc.failure}
-			svc, err := New(Config{BaseURL: server.URL + "/eshop/hs/PAPI/", Timeout: time.Second}, stores, nil)
+			svc, err := New(Config{BaseURL: server.URL + "/eshop/hs/PAPI/", Timeout: time.Second}, stores)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -70,7 +70,7 @@ func TestSyncStores(t *testing.T) {
 }
 
 func TestCancellation(t *testing.T) {
-	svc, err := New(Config{BaseURL: "http://localhost:1/", Timeout: time.Second}, &fakeStores{}, nil)
+	svc, err := New(Config{BaseURL: "http://localhost:1/", Timeout: time.Second}, &fakeStores{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestGetStoresResponse(t *testing.T) {
   ]}`))
 	}))
 	defer server.Close()
-	svc, err := New(Config{BaseURL: server.URL, Timeout: time.Second}, &fakeStores{}, nil)
+	svc, err := New(Config{BaseURL: server.URL, Timeout: time.Second}, &fakeStores{})
 	if err != nil {
 		t.Fatal(err)
 	}

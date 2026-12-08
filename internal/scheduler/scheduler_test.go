@@ -1,12 +1,16 @@
 package scheduler
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/robfig/cron/v3"
 )
 
 func testLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
@@ -52,6 +56,18 @@ func TestSchedulerRunsSkipsOverlapAndStops(t *testing.T) {
 	case <-finished:
 	default:
 		t.Fatal("stop returned before job finished")
+	}
+}
+
+func TestCronJobStartIsLoggedAtInfo(t *testing.T) {
+	var logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	id := cron.EntryID(1)
+	adapter := cronLogger{log: log, entries: map[cron.EntryID]string{id: "goods_sync"}}
+	adapter.Info("run", "entry", id)
+	adapter.Info("schedule", "entry", id)
+	if output := logs.String(); !strings.Contains(output, "level=INFO msg=run job=goods_sync entry=1") || strings.Contains(output, "msg=schedule") {
+		t.Fatalf("unexpected cron logs:\n%s", output)
 	}
 }
 

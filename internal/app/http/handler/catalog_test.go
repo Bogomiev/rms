@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/google/uuid"
+	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"rms/internal/domain/models"
 	"strings"
 	"testing"
@@ -26,6 +28,53 @@ func (s *catalogStub) UserTokenValid(_ context.Context, value string) (bool, err
 func (s *catalogStub) SearchProducts(context.Context, models.ProductFilter) ([]models.Product, error) {
 	return []models.Product{{ID: uuid.MustParse("00000000-0000-0000-0000-000000000001"), Code: "001", Name: "Product", MarkingType: "none", Images: []models.ProductImage{{URL: "https://example.org/image.jpg", Hash: "abc"}}, Barcodes: []models.BarcodeInfo{{Barcode: "123", Unit: "pc", Ratio: 1, IsBase: true}}}}, s.err
 }
+func (s *catalogStub) SearchProductHierarchy(_ context.Context, id *uuid.UUID) ([]models.ProductHierarchy, error) {
+	group := models.ProductHierarchy{
+		ID:   uuid.MustParse("00000000-0000-0000-0000-000000000001"),
+		Code: "001", Name: "Group", Level: 1, Marked: true,
+	}
+	if id != nil && *id != group.ID {
+		return []models.ProductHierarchy{}, s.err
+	}
+	return []models.ProductHierarchy{group}, s.err
+}
+
+func TestProductHierarchy(t *testing.T) {
+	s := &catalogStub{}
+	h := NewHandler(nil, s)
+	h.Configure(s, s, 0, 0)
+	const group = `[{"id":"00000000-0000-0000-0000-000000000001","code":"001","name":"Group","parent_id":"00000000-0000-0000-0000-000000000000","level":1,"marked":true}]`
+	for _, tc := range []struct {
+		query  string
+		status int
+		want   string
+	}{
+		{"", http.StatusOK, group},
+		{"?id=00000000-0000-0000-0000-000000000001", http.StatusOK, group},
+		{"?id=00000000-0000-0000-0000-000000000002", http.StatusOK, "[]"},
+		{"?id=invalid", http.StatusBadRequest, ""},
+	} {
+		w := httptest.NewRecorder()
+		h.ProductHierarchy(w, httptest.NewRequest(http.MethodGet, "/product_hierarchy"+tc.query, nil))
+		if w.Code != tc.status {
+			t.Fatalf("%q: got status %d, want %d", tc.query, w.Code, tc.status)
+		}
+		if tc.want == "" {
+			continue
+		}
+		var got, want any
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(tc.want), &want); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("%q: got %s, want %s", tc.query, w.Body, tc.want)
+		}
+	}
+}
+
 func (s *catalogStub) Stores(context.Context) (models.StoresResponse, error) {
 	return models.StoresResponse{Page: 1, PerPage: 1, TotalPages: 1, TotalItems: 1, Items: []models.Store{{ID: uuid.MustParse("00000000-0000-0000-0000-000000000002"), Code: "001", Name: "Store", Address: "address"}}}, s.err
 }
