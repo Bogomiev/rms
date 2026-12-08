@@ -25,17 +25,17 @@ func TestPersonnelLifecycle(t *testing.T) {
 	if _, err := db.db.ExecContext(ctx, "DELETE FROM position_roles WHERE role_id=(SELECT id FROM roles WHERE name='orders'); DELETE FROM roles WHERE name='orders'"); err != nil {
 		t.Fatal(err)
 	}
-	roleID, err := roles.AddRole(ctx, "orders")
+	roleID, err := roles.AddRole(ctx, models.RoleInput{Name: "orders"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = roles.AddRole(ctx, "orders"); !errors.Is(err, services.ErrConflict) {
+	if _, err = roles.AddRole(ctx, models.RoleInput{Name: "orders"}); !errors.Is(err, services.ErrConflict) {
 		t.Fatal("duplicate role", err)
 	}
-	if err = roles.SaveRole(ctx, roleID, "orders"); err != nil {
+	if err = roles.SaveRole(ctx, roleID, models.RoleInput{Name: "orders"}); err != nil {
 		t.Fatal(err)
 	}
-	if err = roles.SaveRole(ctx, roleID, "products"); !errors.Is(err, services.ErrConflict) {
+	if err = roles.SaveRole(ctx, roleID, models.RoleInput{Name: "products"}); !errors.Is(err, services.ErrConflict) {
 		t.Fatal("duplicate role rename", err)
 	}
 	posID, err := positions.AddPosition(ctx, models.PositionInput{Name: "Cashier", SellerSelectionAvailable: true, StoreSelectionAvailable: true, StoreSelectionRequired: true, RoleIDs: []int64{roleID}})
@@ -137,10 +137,11 @@ func TestPersonnelLifecycle(t *testing.T) {
 func TestMigration007SeedsExistingUsers(t *testing.T) {
 	db := authTestStorage(t)
 	ctx := context.Background()
-	// Recreate the state just before 007 inside this test's isolated schema.
+	// Recreate the state just before 007 inside this test's isolated schema (035 — the applications of the roles — is
+	// replayed after it).
 	_, err := db.db.ExecContext(ctx, `ALTER TABLE users DROP COLUMN position;
- DROP TABLE position_roles; DROP TABLE positions; DROP TABLE roles;
- DELETE FROM schema_migrations WHERE version='007_roles_positions.sql';
+ DROP TABLE role_apps; DROP TABLE position_roles; DROP TABLE positions; DROP TABLE roles;
+ DELETE FROM schema_migrations WHERE version IN ('007_roles_positions.sql','035_role_apps.sql');
  INSERT INTO users(name,user_token,password,is_admin) VALUES('Admin','admin','hash',false),('Employee','employee','hash',true);`)
 	if err != nil {
 		t.Fatal(err)

@@ -1,0 +1,73 @@
+package models
+
+import "time"
+
+// StoreDirectory is the stores directory of the administration: the stores with what the administration adds to them,
+// the owners and the users to choose the territorial manager from.
+type StoreDirectory struct {
+	Stores []DirectoryStore     `json:"stores"`
+	Owners []StoreOwner         `json:"owners"`
+	Users  []StoreDirectoryUser `json:"users"`
+}
+
+// DirectoryStore is a store of the directory: the columns of 1C (read-only) and of the administration.
+type DirectoryStore struct {
+	Store
+	CreatedAt   time.Time         `json:"created_at"`
+	UpdatedAt   time.Time         `json:"updated_at"`
+	Status      string            `json:"status"`
+	StatusDate  string            `json:"status_date"`
+	Format      string            `json:"format"`
+	Region      string            `json:"region"`
+	TU          *int64            `json:"tu_user_id"`
+	Owner       *int64            `json:"owner_id"`
+	Hours       *StoreHours       `json:"hours"`
+	SpecialDays []StoreSpecialDay `json:"special_days"`
+}
+
+// StoreHours is the usual hours of a store: 7 days from Monday, ["10:00","22:00"] or null — a day off.
+type StoreHours [7]*[2]string
+
+// StoreSpecialDay overrides the usual hours of a store on the date.
+type StoreSpecialDay struct {
+	Day    string `json:"day"`
+	Open   bool   `json:"open"`
+	Opens  string `json:"opens"`
+	Closes string `json:"closes"`
+	Reason string `json:"reason"`
+}
+
+// StoreOwner is the owner of stores: the own network or a franchisee.
+type StoreOwner struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	LegalEntity string `json:"legal_entity"`
+	Franchise   bool   `json:"franchise"`
+}
+
+// StoreDirectoryUser is a user to choose the territorial manager of a store from.
+type StoreDirectoryUser struct {
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Position string `json:"position"`
+}
+
+// StorePatch changes stores: a missing field (null) stays as it is. TU and Owner 0, Format, Region and StatusDate ""
+// clear the value; Hours with all the days null — the hours are not set; SpecialDays replace the special days.
+type StorePatch struct {
+	SalePointTag *string            `json:"sale_point_tag"`
+	Status       *string            `json:"status"`
+	StatusDate   *string            `json:"status_date"`
+	Format       *string            `json:"format"`
+	Region       *string            `json:"region"`
+	TU           *int64             `json:"tu_user_id"`
+	Owner        *int64             `json:"owner_id"`
+	Hours        *StoreHours        `json:"hours"`
+	SpecialDays  *[]StoreSpecialDay `json:"special_days"`
+}
+
+// StoresPatch changes several stores at once (the group change of the directory).
+type StoresPatch struct {
+	IDs []string `json:"ids"`
+	StorePatch
+}

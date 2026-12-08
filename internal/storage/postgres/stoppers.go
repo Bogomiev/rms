@@ -305,10 +305,11 @@ func (s *Storage) SetStopperTaskCheck(ctx context.Context, taskID int64, in mode
 	return status, personnelError(tx.Commit())
 }
 
-// StopperManager reports whether a user may manage stoppers: an admin or a user whose position has the manager role.
+// StopperManager reports whether a user may manage stoppers: an admin or a user whose position has a role opening
+// «Стопперы» (the manager role, as before, and any role it is given to in the administration).
 func (s *Storage) StopperManager(ctx context.Context, userID int64) (bool, error) {
 	var ok bool
-	err := s.db.QueryRowContext(ctx, `SELECT u.is_admin OR EXISTS(SELECT 1 FROM position_roles pr JOIN roles r ON r.id=pr.role_id WHERE pr.position_id=u.position AND r.name='manager')
+	err := s.db.QueryRowContext(ctx, `SELECT u.is_admin OR EXISTS(SELECT 1 FROM position_roles pr JOIN role_apps ra ON ra.role_id=pr.role_id WHERE pr.position_id=u.position AND ra.app='stoppers')
  FROM users u WHERE u.id=$1`, userID).Scan(&ok)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil

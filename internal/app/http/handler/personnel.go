@@ -88,9 +88,10 @@ func (h *Handler) DeleteUser(w http.ResponseWriter, r *http.Request) {
 type RoleService interface {
 	RoleList(context.Context, models.UserPage) ([]models.Role, error)
 	RoleByID(context.Context, int64) (models.Role, error)
-	AddRole(context.Context, string) (int64, error)
-	SaveRole(context.Context, int64, string) error
+	AddRole(context.Context, models.RoleInput) (int64, error)
+	SaveRole(context.Context, int64, models.RoleInput) error
 	DeleteRole(context.Context, int64) error
+	HasApp(context.Context, int64, string) (bool, error)
 }
 
 func (h *Handler) ConfigureRoles(s RoleService) { h.roles = s }
@@ -119,11 +120,11 @@ func (h *Handler) RoleByID(w http.ResponseWriter, r *http.Request) {
 	resourceResponse(w, r, v)
 }
 func (h *Handler) CreateRole(w http.ResponseWriter, r *http.Request) {
-	var in models.Role
+	var in models.RoleInput
 	if !decodeRequest(w, r, &in) {
 		return
 	}
-	id, e := h.roles.AddRole(r.Context(), in.Name)
+	id, e := h.roles.AddRole(r.Context(), in)
 	if e != nil {
 		writeServiceError(w, r, e)
 		return
@@ -141,11 +142,11 @@ func (h *Handler) SaveRole(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var in models.Role
+	var in models.RoleInput
 	if !decodeRequest(w, r, &in) {
 		return
 	}
-	if e := h.roles.SaveRole(r.Context(), id, in.Name); e != nil {
+	if e := h.roles.SaveRole(r.Context(), id, in); e != nil {
 		writeServiceError(w, r, e)
 		return
 	}
