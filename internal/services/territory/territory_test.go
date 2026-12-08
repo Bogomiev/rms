@@ -12,7 +12,13 @@ import (
 
 type stub struct {
 	events    []models.SellerEvent
+	activity  []models.SellerEvent
 	favorites []string
+}
+
+func (s *stub) AddSellerActivity(_ context.Context, in models.SellerEvent, _ string) error {
+	s.activity = append(s.activity, in)
+	return nil
 }
 
 func (s *stub) AddSellerEvent(_ context.Context, in models.SellerEvent, _ int64, _ string) error {
@@ -70,5 +76,26 @@ func TestFavorites(t *testing.T) {
 	}
 	if err := s.SetFavorites(ctx, 7, models.FavoriteStores{Stores: []string{"not a store"}}); !errors.Is(err, services.ErrInvalid) {
 		t.Fatal("bad id")
+	}
+}
+
+// The activity of a seller: a known store and a seller, the time up to 17 hours back; the kind is not used.
+func TestSellerActivity(t *testing.T) {
+	st := &stub{}
+	s := New(st, "UTC")
+	ctx := context.Background()
+	if err := s.SellerActivity(ctx, models.SellerEvent{StoreID: store, SellerID: " 42 ", SellerName: " Ольга "}); err != nil || st.activity[0].SellerID != "42" || st.activity[0].SellerName != "Ольга" {
+		t.Fatalf("activity: %v %+v", err, st.activity)
+	}
+	for _, in := range []models.SellerEvent{{StoreID: "x", SellerID: "1"}, {StoreID: store, SellerID: " "}} {
+		if err := s.SellerActivity(ctx, in); !errors.Is(err, services.ErrInvalid) {
+			t.Fatalf("%+v: %v", in, err)
+		}
+	}
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	late := now.Add(-18 * time.Hour)
+	if err := s.SellerActivity(ctx, models.SellerEvent{StoreID: store, SellerID: "1", At: &late}); !errors.Is(err, services.ErrInvalid) {
+		t.Fatalf("too old: %v", err)
 	}
 }

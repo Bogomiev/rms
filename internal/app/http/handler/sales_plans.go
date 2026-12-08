@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"github.com/go-chi/chi/v5"
 	"net/http"
 	"strconv"
 
@@ -22,6 +23,7 @@ type SalesPlanService interface {
 	Generate(context.Context, models.SalesPlanGenerate, int64) (int64, int, error)
 	Weekdays(context.Context) (models.SalesWeekdays, error)
 	StoreMonitor(context.Context, string) (models.StoreMonitor, error)
+	StoreHours(context.Context, string, string) (models.StoreHoursSales, error)
 	Rating(context.Context, string) (models.SalesRating, error)
 }
 
@@ -164,6 +166,16 @@ func (h *Handler) EditSalesPlan(w http.ResponseWriter, r *http.Request) {
 // against the plan, the tasks of the day and the sellers; ?day=month — the sales since the 1st against the plan.
 func (h *Handler) StoreMonitor(w http.ResponseWriter, r *http.Request) {
 	v, err := h.salesPlans.StoreMonitor(r.Context(), r.URL.Query().Get("day"))
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	resourceResponse(w, r, v)
+}
+
+// StoreHours is the sales of a store by hour (?day=today, the default, or yesterday) against its usual hours.
+func (h *Handler) StoreHours(w http.ResponseWriter, r *http.Request) {
+	v, err := h.salesPlans.StoreHours(r.Context(), chi.URLParam(r, "id"), r.URL.Query().Get("day"))
 	if err != nil {
 		writeServiceError(w, r, err)
 		return

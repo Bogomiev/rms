@@ -34,6 +34,7 @@ type Storage interface {
 	GenerateSalesPlan(context.Context, models.SalesPlanGenerate, int64, string) (int64, int, error)
 	SalesWeekdays(context.Context, string) (models.SalesWeekdays, error)
 	StoreMonitor(context.Context, string, string) (models.StoreMonitor, error)
+	StoreHoursSales(context.Context, string, string) (models.StoreHoursSales, error)
 	SalesMonthData(context.Context, string) (models.SalesMonthData, error)
 }
 
@@ -138,6 +139,22 @@ func (s *Service) StoreMonitor(ctx context.Context, day string) (models.StoreMon
 		return models.StoreMonitor{}, services.ErrInvalid
 	}
 	v, err := s.storage.StoreMonitor(ctx, s.tz, day)
+	return v, services.PersonnelError(err)
+}
+
+// StoreHours is the sales of a store by hour today or yesterday (the store card of «АРМ ТУ»).
+func (s *Service) StoreHours(ctx context.Context, store, day string) (models.StoreHoursSales, error) {
+	if !validStore(store) || day != "" && day != "today" && day != "yesterday" {
+		return models.StoreHoursSales{}, services.ErrInvalid
+	}
+	now := time.Now()
+	if loc, err := time.LoadLocation(s.tz); err == nil {
+		now = now.In(loc)
+	}
+	if day == "yesterday" {
+		now = now.AddDate(0, 0, -1)
+	}
+	v, err := s.storage.StoreHoursSales(ctx, store, now.Format(time.DateOnly))
 	return v, services.PersonnelError(err)
 }
 

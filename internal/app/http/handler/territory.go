@@ -11,6 +11,7 @@ import (
 // the favourite stores of the signed-in user.
 type TerritoryService interface {
 	SellerEvent(context.Context, models.SellerEvent, int64) error
+	SellerActivity(context.Context, models.SellerEvent) error
 	Favorites(context.Context, int64) (models.FavoriteStores, error)
 	SetFavorites(context.Context, int64, models.FavoriteStores) error
 }
@@ -28,6 +29,18 @@ func (h *Handler) SellerEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stopperResult(w, r, h.territory.SellerEvent(r.Context(), in, user))
+}
+
+// SellerActivity records an action of the seller chosen on a device of a store: {store_id, seller_id, seller_name, at?}.
+func (h *Handler) SellerActivity(w http.ResponseWriter, r *http.Request) {
+	if _, ok := claimsUser(w, r); !ok {
+		return
+	}
+	var in models.SellerEvent
+	if !decodeRequest(w, r, &in) {
+		return
+	}
+	stopperResult(w, r, h.territory.SellerActivity(r.Context(), in))
 }
 
 // FavoriteStores is the list of the favourite stores of the user: {stores: [...]}.

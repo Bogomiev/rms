@@ -13,7 +13,7 @@ import (
 )
 
 const directoryStoreColumns = `s.id,s.code,s.name,s.address,s.price_type,s.price_type_promo,s.sale_point_tag,s.created_at,s.updated_at,
- s.status,COALESCE(to_char(s.status_date,'YYYY-MM-DD'),''),s.format,s.region,s.tu_user_id,s.owner_id,s.hours`
+ s.status,COALESCE(to_char(s.status_date,'YYYY-MM-DD'),''),s.format,s.region_id,s.tu_user_id,s.owner_id,s.hours`
 
 // StoreDirectory is the stores directory of the administration: the stores by code, the owners and the users.
 func (s *Storage) StoreDirectory(ctx context.Context) (models.StoreDirectory, error) {
@@ -22,6 +22,10 @@ func (s *Storage) StoreDirectory(ctx context.Context) (models.StoreDirectory, er
 		return models.StoreDirectory{}, err
 	}
 	owners, err := s.StoreOwners(ctx)
+	if err != nil {
+		return models.StoreDirectory{}, err
+	}
+	regions, err := s.Regions(ctx)
 	if err != nil {
 		return models.StoreDirectory{}, err
 	}
@@ -41,7 +45,7 @@ func (s *Storage) StoreDirectory(ctx context.Context) (models.StoreDirectory, er
 	if err := rows.Err(); err != nil {
 		return models.StoreDirectory{}, err
 	}
-	return models.StoreDirectory{Stores: stores, Owners: owners, Users: users}, nil
+	return models.StoreDirectory{Stores: stores, Owners: owners, Regions: regions, Users: users}, nil
 }
 
 // DirectoryStores is the stores of the directory with their special days; ids nil — all the stores.
@@ -58,15 +62,18 @@ func (s *Storage) DirectoryStores(ctx context.Context, ids []string) ([]models.D
 	result, index := []models.DirectoryStore{}, map[string]int{}
 	for rows.Next() {
 		var v models.DirectoryStore
-		var tu, owner sql.NullInt64
+		var tu, owner, region sql.NullInt64
 		var hours []byte
 		if err := rows.Scan(&v.ID, &v.Code, &v.Name, &v.Address, &v.PriceType, &v.PriceTypePromo, &v.SalePointTag, &v.CreatedAt, &v.UpdatedAt,
-			&v.Status, &v.StatusDate, &v.Format, &v.Region, &tu, &owner, &hours); err != nil {
+			&v.Status, &v.StatusDate, &v.Format, &region, &tu, &owner, &hours); err != nil {
 			return nil, err
 		}
 		v.Store.CreatedAt, v.Store.UpdatedAt = v.CreatedAt, v.UpdatedAt
 		if tu.Valid {
 			v.TU = &tu.Int64
+		}
+		if region.Valid {
+			v.Region = &region.Int64
 		}
 		if owner.Valid {
 			v.Owner = &owner.Int64
@@ -141,7 +148,7 @@ func (s *Storage) PatchStores(ctx context.Context, ids []string, p models.StoreP
 		set("format=$%d", *p.Format)
 	}
 	if p.Region != nil {
-		set("region=$%d", *p.Region)
+		set("region_id=NULLIF($%d::bigint,0)", *p.Region)
 	}
 	if p.TU != nil {
 		set("tu_user_id=NULLIF($%d::bigint,0)", *p.TU)
@@ -179,6 +186,44 @@ func (s *Storage) PatchStores(ctx context.Context, ids []string, p models.StoreP
 		}
 	}
 	return personnelError(tx.Commit())
+}
+
+// Regions is the regions of the stores by name, with the count of their stores.
+func (s *Storage) Regions(ctx context.Context) ([]models.Region, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT r.id,r.name,(SELECT count(*) FROM stores s WHERE s.region_id=r.id) FROM regions r ORDER BY r.name,r.id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []models.Region{}
+	for rows.Next() {
+		var v models.Region
+		if err := rows.Scan(&v.ID, &v.Name, &v.Stores); err != nil {
+			return nil, err
+		}
+		result = append(result, v)
+	}
+	return result, rows.Err()
+}
+
+// SaveRegion adds a region (id 0) or renames one; the name is unique — ErrConflict.
+func (s *Storage) SaveRegion(ctx context.Context, v models.Region) (models.Region, error) {
+	var row *sql.Row
+	if v.ID == 0 {
+		row = s.db.QueryRowContext(ctx, "INSERT INTO regions(name) VALUES($1) RETURNING id,name,0", v.Name)
+	} else {
+		row = s.db.QueryRowContext(ctx, "UPDATE regions SET name=$2,updated_at=NOW() WHERE id=$1 RETURNING id,name,(SELECT count(*) FROM stores s WHERE s.region_id=regions.id)", v.ID, v.Name)
+	}
+	var saved models.Region
+	if err := row.Scan(&saved.ID, &saved.Name, &saved.Stores); err != nil {
+		return models.Region{}, personnelError(err)
+	}
+	return saved, nil
+}
+
+// DeleteRegion deletes a region no store has (otherwise ErrConflict).
+func (s *Storage) DeleteRegion(ctx context.Context, id int64) error {
+	return affected(s.db.ExecContext(ctx, "DELETE FROM regions WHERE id=$1", id))
 }
 
 // StoreOwners is the owners of the stores: the own network first, then the franchisees, by name.

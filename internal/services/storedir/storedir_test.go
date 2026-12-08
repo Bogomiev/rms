@@ -40,14 +40,14 @@ func TestPatchStoresValidation(t *testing.T) {
 		p   models.StorePatch
 		ok  bool
 	}{
-		"all":            {[]string{store}, models.StorePatch{SalePointTag: str("x"), Status: str("arch"), StatusDate: str("2026-08-31"), Format: str("ikor"), Region: str(" Москва "), TU: id(3), Owner: id(0), Hours: hrs("09:00", "21:00"), SpecialDays: days(models.StoreSpecialDay{Day: "2026-12-31", Open: true, Opens: "10:00", Closes: "18:00"})}, true},
-		"clear":          {[]string{store}, models.StorePatch{StatusDate: str(""), Format: str(""), Region: str(""), Hours: &models.StoreHours{}}, true},
+		"all":            {[]string{store}, models.StorePatch{SalePointTag: str("x"), Status: str("arch"), StatusDate: str("2026-08-31"), Format: str("ikor"), Region: id(2), TU: id(3), Owner: id(0), Hours: hrs("09:00", "21:00"), SpecialDays: days(models.StoreSpecialDay{Day: "2026-12-31", Open: true, Opens: "10:00", Closes: "18:00"})}, true},
+		"clear":          {[]string{store}, models.StorePatch{StatusDate: str(""), Format: str(""), Region: id(0), Hours: &models.StoreHours{}}, true},
 		"no stores":      {nil, models.StorePatch{Format: str("ikor")}, false},
 		"bad store":      {[]string{"x"}, models.StorePatch{}, false},
 		"same store":     {[]string{store, store}, models.StorePatch{}, false},
 		"status":         {[]string{store}, models.StorePatch{Status: str("closed")}, false},
 		"format":         {[]string{store}, models.StorePatch{Format: str("fish")}, false},
-		"region":         {[]string{store}, models.StorePatch{Region: str("Тверь")}, false},
+		"region":         {[]string{store}, models.StorePatch{Region: id(-1)}, false},
 		"date":           {[]string{store}, models.StorePatch{StatusDate: str("31.08.2026")}, false},
 		"tu":             {[]string{store}, models.StorePatch{TU: id(-1)}, false},
 		"opens late":     {[]string{store}, models.StorePatch{Hours: hrs("22:00", "10:00")}, false},
@@ -62,13 +62,13 @@ func TestPatchStoresValidation(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
-	// A closed special day keeps no times; the region is trimmed.
+	// A closed special day keeps no times.
 	f := &fakeStorage{}
-	if _, err := New(f).PatchStores(context.Background(), []string{store}, models.StorePatch{Region: str(" Москва "), SpecialDays: days(models.StoreSpecialDay{Day: "2027-01-01", Opens: "10:00", Closes: "18:00", Reason: " Новый год "})}); err != nil {
+	if _, err := New(f).PatchStores(context.Background(), []string{store}, models.StorePatch{SpecialDays: days(models.StoreSpecialDay{Day: "2027-01-01", Opens: "10:00", Closes: "18:00", Reason: " Новый год "})}); err != nil {
 		t.Fatal(err)
 	}
-	if d := (*f.patch.SpecialDays)[0]; d.Opens != "" || d.Closes != "" || d.Reason != "Новый год" || *f.patch.Region != "Москва" {
-		t.Fatalf("normalized: %+v %q", d, *f.patch.Region)
+	if d := (*f.patch.SpecialDays)[0]; d.Opens != "" || d.Closes != "" || d.Reason != "Новый год" {
+		t.Fatalf("normalized: %+v", d)
 	}
 }
 

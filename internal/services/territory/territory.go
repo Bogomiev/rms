@@ -26,6 +26,7 @@ const (
 
 type Storage interface {
 	AddSellerEvent(context.Context, models.SellerEvent, int64, string) error
+	AddSellerActivity(context.Context, models.SellerEvent, string) error
 	FavoriteStores(context.Context, int64) ([]string, error)
 	SetFavoriteStores(context.Context, int64, []string) error
 }
@@ -52,6 +53,19 @@ func (s *Service) SellerEvent(ctx context.Context, in models.SellerEvent, user i
 		return services.ErrInvalid
 	}
 	return services.PersonnelError(s.storage.AddSellerEvent(ctx, in, user, s.tz))
+}
+
+// SellerActivity records an action of a seller on a device of a store (the site reports it at most every 5 minutes);
+// the kind is not used.
+func (s *Service) SellerActivity(ctx context.Context, in models.SellerEvent) error {
+	in.SellerID, in.SellerName = strings.TrimSpace(in.SellerID), strings.TrimSpace(in.SellerName)
+	if !validStore(in.StoreID) || in.SellerID == "" || utf8.RuneCountInString(in.SellerID) > maxSellerID || utf8.RuneCountInString(in.SellerName) > maxSellerName {
+		return services.ErrInvalid
+	}
+	if in.At != nil && (in.At.Before(s.now().Add(-maxBackdate)) || in.At.After(s.now().Add(maxAhead))) {
+		return services.ErrInvalid
+	}
+	return services.PersonnelError(s.storage.AddSellerActivity(ctx, in, s.tz))
 }
 
 // Favorites is the list of the favourite stores of the user.
