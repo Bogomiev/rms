@@ -143,6 +143,9 @@ func (s *Storage) changeHierarchy(ctx context.Context, change func(*sql.Tx) erro
 	if err := change(tx); err != nil {
 		return err
 	}
+	if err := markInactiveProducts(ctx, tx); err != nil {
+		return err
+	}
 	var acyclic bool
 	err = tx.QueryRowContext(ctx, `WITH RECURSIVE tree(id) AS (
   SELECT h.id FROM product_hierarchy h WHERE `+hierarchyRoots+`

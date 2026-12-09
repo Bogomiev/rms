@@ -14,7 +14,7 @@ import (
 	"unicode/utf8"
 )
 
-const productColumns = "id,code,name,parent_id,marked,marking_type,is_weight,is_thermal_mode,created_at,updated_at,images"
+const productColumns = "id,code,name,parent_id,marked,marking_type,is_weight,is_thermal_mode,created_at,updated_at,images,inactive,archived"
 
 // Aggregate child rows in the same statement to read a consistent product snapshot.
 const productReadColumns = productColumns + `,COALESCE((SELECT jsonb_agg(
@@ -29,7 +29,7 @@ func escapeLike(value string) string {
 func scanProduct(row interface{ Scan(...any) error }) (*models.Product, error) {
 	var v models.Product
 	var barcodes, images []byte
-	if err := row.Scan(&v.ID, &v.Code, &v.Name, &v.ParentID, &v.Marked, &v.MarkingType, &v.IsWeight, &v.IsThermalMode, &v.CreatedAt, &v.UpdatedAt, &images, &barcodes); err != nil {
+	if err := row.Scan(&v.ID, &v.Code, &v.Name, &v.ParentID, &v.Marked, &v.MarkingType, &v.IsWeight, &v.IsThermalMode, &v.CreatedAt, &v.UpdatedAt, &images, &v.Inactive, &v.Archived, &barcodes); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, storage.ErrNotFound
 		}
@@ -85,6 +85,9 @@ func (s *Storage) writeProduct(ctx context.Context, v *models.Product, update bo
 		return nil, storage.ErrNotFound
 	}
 	if err = replaceProductBarcodes(ctx, tx, []models.Product{*v}); err != nil {
+		return nil, err
+	}
+	if err = markInactiveProducts(ctx, tx); err != nil {
 		return nil, err
 	}
 	saved, err := scanProduct(tx.QueryRowContext(ctx, "SELECT "+productReadColumns+" FROM products WHERE id=$1", v.ID))
@@ -178,7 +181,23 @@ func (s *Storage) UpsertProducts(ctx context.Context, products []models.Product)
 	if err := upsertProductBatches(ctx, tx, products); err != nil {
 		return err
 	}
+	if err := markInactiveProducts(ctx, tx); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+// The group of the product hierarchy of 1C whose goods (at any depth) are not active: «004.НЕИСПОЛЬЗУЕМЫЕ».
+const inactiveHierarchyCode = "00-00000068"
+
+// markInactiveProducts sets the flag «Не активный» by the hierarchy: after the goods or the hierarchy changed.
+func markInactiveProducts(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `WITH RECURSIVE unused(id) AS (
+  SELECT id FROM product_hierarchy WHERE code = $1
+  UNION SELECT h.id FROM product_hierarchy h JOIN unused u ON h.parent_id = u.id
+ ), flags AS (SELECT p.id, COALESCE(p.parent_id IN (SELECT id FROM unused), false) AS inactive FROM products p)
+ UPDATE products p SET inactive = f.inactive FROM flags f WHERE f.id = p.id AND p.inactive <> f.inactive`, inactiveHierarchyCode)
+	return err
 }
 
 func upsertProductBatches(ctx context.Context, tx *sql.Tx, products []models.Product) error {

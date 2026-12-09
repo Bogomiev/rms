@@ -30,4 +30,8 @@ type Product struct {
 	IsThermalMode bool           `json:"isThermalMode" db:"is_thermal_mode"`
 	Barcodes      []BarcodeInfo  `json:"barcodes" db:"-"`
 	Images        []ProductImage `json:"images" db:"images"`
+	// Inactive: the product lies in the group «НЕИСПОЛЬЗУЕМЫЕ» of the hierarchy of 1C; Archived: its name starts with $$$
+	// or has $$$$ in it. RMS sets both, 1C does not send them.
+	Inactive bool `json:"inactive" db:"inactive"`
+	Archived bool `json:"archived" db:"archived"`
 }
