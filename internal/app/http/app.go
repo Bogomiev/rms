@@ -50,6 +50,7 @@ type Dependencies struct {
 	SalesPlans  hdlr.SalesPlanService
 	Territory   hdlr.TerritoryService
 	StoreDir    hdlr.StoreDirectoryService
+	Categories  hdlr.ProductCategoryService
 	PriceTags   hdlr.PriceTagService
 	Prices      hdlr.PriceService
 	Stocks      hdlr.StockService
@@ -79,6 +80,7 @@ func New(cfg Config, deps Dependencies) *App {
 	handler.ConfigureSalesPlans(deps.SalesPlans)
 	handler.ConfigureTerritory(deps.Territory)
 	handler.ConfigureStoreDirectory(deps.StoreDir)
+	handler.ConfigureProductCategories(deps.Categories)
 	handler.ConfigurePriceTags(deps.PriceTags)
 	handler.ConfigureProductInfo(deps.ProductInfo, deps.Marketplace)
 	handler.ConfigureFiles(deps.Files)
@@ -96,6 +98,10 @@ func New(cfg Config, deps Dependencies) *App {
 	router.Get("/discounts", handler.Discounts)
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/products", handler.Products)
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/product_hierarchy", handler.ProductHierarchy)
+	// The own product hierarchy (from a file of Excel, besides the hierarchy of 1C): read by everyone signed in, loaded from a
+	// file of Excel by the administration (a load replaces the whole hierarchy).
+	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/product_categories", handler.ProductCategories)
+	router.With(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth)).Put("/product_categories", handler.ReplaceProductCategories)
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/stores", handler.Stores)
 
 	router.Route("/admin/stores", func(r chi.Router) {

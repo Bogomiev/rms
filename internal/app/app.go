@@ -21,6 +21,7 @@ import (
 	"rms/internal/services/price"
 	"rms/internal/services/pricetag"
 	"rms/internal/services/product"
+	"rms/internal/services/productcategory"
 	"rms/internal/services/returnrequest"
 	"rms/internal/services/role"
 	"rms/internal/services/salesplan"
@@ -91,7 +92,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	})
 	server := httpapp.New(httpapp.Config{
 		TaskTimezone: cfg.Scheduler.Timezone, TokenTTL: cfg.TokenTTL, RefreshTokenTTL: cfg.RefreshTokenTTL, AppOrigins: cfg.AllowedAppOrigins(), Port: cfg.Port, Timeout: cfg.Timeout, IdleTimeout: cfg.IdleTimeout,
-	}, httpapp.Dependencies{Returns: returns, Tasks: task.New(db), Roles: role.New(db), Positions: position.New(db), Files: fileService, Logger: log, Auth: authService, Users: userService, Tokens: tokens, Products: productService, Stores: storeService, Prices: priceService, Discounts: price.NewDiscounts(db, cfg.Scheduler.Timezone), Stoppers: stopper.New(db, cfg.Scheduler.Timezone), Storage: storagegroup.New(db), Equipment: equipmenttype.New(db), Models: equipmenttype.NewModels(db), Units: storeequipment.New(db), Markdowns: markdowns, Territory: territory.New(db, cfg.Scheduler.Timezone), StoreDir: storedir.New(db), SalesPlans: salesplan.New(db, cfg.Scheduler.Timezone), PriceTags: pricetag.New(db), Stocks: stock.New(db), ProductInfo: productService, Marketplace: marketplaces})
+	}, httpapp.Dependencies{Returns: returns, Tasks: task.New(db), Roles: role.New(db), Positions: position.New(db), Files: fileService, Logger: log, Auth: authService, Users: userService, Tokens: tokens, Products: productService, Stores: storeService, Prices: priceService, Discounts: price.NewDiscounts(db, cfg.Scheduler.Timezone), Stoppers: stopper.New(db, cfg.Scheduler.Timezone), Storage: storagegroup.New(db), Equipment: equipmenttype.New(db), Models: equipmenttype.NewModels(db), Units: storeequipment.New(db), Markdowns: markdowns, Territory: territory.New(db, cfg.Scheduler.Timezone), StoreDir: storedir.New(db), Categories: productcategory.New(db), SalesPlans: salesplan.New(db, cfg.Scheduler.Timezone), PriceTags: pricetag.New(db), Stocks: stock.New(db), ProductInfo: productService, Marketplace: marketplaces})
 	jobs, err := newScheduler(ctx, log, cfg.Scheduler, db, oneCService, priceService, func(ctx context.Context) error {
 		return productService.SyncGoods(ctx, oneCService)
 	}, queueJob, returns.SyncActiveStatuses, func(ctx context.Context) error {
