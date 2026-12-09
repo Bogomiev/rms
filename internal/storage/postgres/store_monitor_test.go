@@ -37,6 +37,9 @@ func TestStoreMonitor(t *testing.T) {
 		{`INSERT INTO sales_plans(year,month,store_id,amount,file_amount) VALUES($1,$2,$3,$4,$4)`, []any{today.Year(), int(today.Month()), store, 3_100_000}},
 		{`INSERT INTO task_types(name,short_name,service) VALUES('Инкассация','Инкассация','cash_collection')`, nil},
 		{`INSERT INTO tasks(type_id,store_id,start,status) SELECT id,$1,$2::timestamp,'completed' FROM task_types WHERE service='cash_collection'`, []any{store, at(today, 0)}},
+		// The tasks the store added by hand (today and yesterday) are not shown.
+		{`INSERT INTO tasks(type_id,store_id,start,status,manual) SELECT id,$1,$2::timestamp,'new',true FROM task_types WHERE service='cash_collection'`, []any{store, at(today, 0)}},
+		{`INSERT INTO tasks(type_id,store_id,start,status,manual) SELECT id,$1,$2::timestamp,'completed',true FROM task_types WHERE service='cash_collection'`, []any{store, at(today.AddDate(0, 0, -1), 0)}},
 	} {
 		if _, err := s.db.Exec(q.sql, q.args...); err != nil {
 			t.Fatal(err)
