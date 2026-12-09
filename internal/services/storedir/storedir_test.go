@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/google/uuid"
 	"rms/internal/domain/models"
 	"rms/internal/services"
 )
@@ -80,5 +81,40 @@ func TestSaveOwnerValidation(t *testing.T) {
 	v, err := s.SaveOwner(context.Background(), models.StoreOwner{Name: " ООО «Северный улов» ", Franchise: true})
 	if err != nil || v.Name != "ООО «Северный улов»" {
 		t.Fatalf("%+v %v", v, err)
+	}
+}
+
+type cardStorage struct{ fakeStorage }
+
+func (f *cardStorage) StoreDirectory(context.Context) (models.StoreDirectory, error) {
+	var st models.DirectoryStore
+	st.ID = uuid.MustParse(store)
+	return models.StoreDirectory{Stores: []models.DirectoryStore{st}, Owners: []models.StoreOwner{{ID: 1}}, Regions: []models.Region{{ID: 2}}, Users: []models.StoreDirectoryUser{{ID: 3}}}, nil
+}
+
+// The card of a store («АРМ ТУ»): the store with the lists to choose from; an unknown store is not found. A change from
+// the card keeps the sale point tag (of the administration) and is checked as the directory.
+func TestStoreCard(t *testing.T) {
+	f := &cardStorage{}
+	s := New(f)
+	c, err := s.Card(context.Background(), store)
+	if err != nil || c.Store.ID.String() != store || len(c.Owners) != 1 || len(c.Regions) != 1 || len(c.Users) != 1 {
+		t.Fatalf("card: %+v %v", c, err)
+	}
+	for _, id := range []string{"00000000-0000-0000-0000-0000000000c2", "x", ""} {
+		if _, err = s.Card(context.Background(), id); !errors.Is(err, services.ErrNotFound) {
+			t.Fatalf("card %q: %v", id, err)
+		}
+	}
+	tag, format := "x", "ikor"
+	if _, err = s.PatchCard(context.Background(), store, models.StorePatch{SalePointTag: &tag, Format: &format}); err != nil {
+		t.Fatal(err)
+	}
+	if f.patch.SalePointTag != nil || f.patch.Format == nil || *f.patch.Format != "ikor" || len(f.patched) != 1 || f.patched[0] != store {
+		t.Fatalf("patch: %+v %v", f.patch, f.patched)
+	}
+	bad := "fish"
+	if _, err = s.PatchCard(context.Background(), store, models.StorePatch{Format: &bad}); !errors.Is(err, services.ErrInvalid) {
+		t.Fatalf("bad patch: %v", err)
 	}
 }

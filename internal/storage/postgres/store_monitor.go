@@ -58,20 +58,30 @@ func (s *Storage) StoreMonitor(ctx context.Context, tz, period string) (models.S
 		return rows.Err()
 	}
 
-	// The open stores (not closed in 1C, not archived in the directory) with their region, manager and hours of the day.
+	// The open stores (not closed in 1C, not archived in the directory) with their region, manager and hours of the day,
+	// and the card: the date of the status, the format, the owner, the hours of the week.
 	weekday := (int(today.Weekday()) + 6) % 7
 	err := each(`SELECT s.id::text,s.code,s.name,s.address,s.status,COALESCE(r.name,''),COALESCE(u.name,''),s.hours,
- sd.is_open,COALESCE(to_char(sd.opens,'HH24:MI'),''),COALESCE(to_char(sd.closes,'HH24:MI'),''),COALESCE(sd.reason,'')
- FROM stores s LEFT JOIN regions r ON r.id=s.region_id LEFT JOIN users u ON u.id=s.tu_user_id
+ sd.is_open,COALESCE(to_char(sd.opens,'HH24:MI'),''),COALESCE(to_char(sd.closes,'HH24:MI'),''),COALESCE(sd.reason,''),
+ COALESCE(to_char(s.status_date,'YYYY-MM-DD'),''),COALESCE(s.format,''),COALESCE(o.name,''),COALESCE(o.legal_entity,''),COALESCE(o.franchise,false)
+ FROM stores s LEFT JOIN regions r ON r.id=s.region_id LEFT JOIN users u ON u.id=s.tu_user_id LEFT JOIN store_owners o ON o.id=s.owner_id
  LEFT JOIN store_special_days sd ON sd.store_id=s.id AND sd.day=$1::date
  WHERE NOT `+closedStore("s")+` AND s.status<>'arch'
  ORDER BY NULLIF(substring(s.name from '^[0-9]+'),'')::bigint NULLS LAST,s.name`, []any{day}, func(r *sql.Rows) error {
-		v := models.StoreMonitorStore{Tasks: []models.StoreMonitorTask{}, Sellers: []models.StoreMonitorSeller{}}
+		v := models.StoreMonitorStore{Tasks: []models.StoreMonitorTask{}, Sellers: []models.StoreMonitorSeller{}, SpecialDays: []models.StoreSpecialDay{}}
 		var hours []byte
 		var special sql.NullBool
 		var opens, closes string
-		if err := r.Scan(&v.StoreID, &v.Code, &v.Name, &v.Address, &v.Status, &v.Region, &v.TU, &hours, &special, &opens, &closes, &v.Special); err != nil {
+		if err := r.Scan(&v.StoreID, &v.Code, &v.Name, &v.Address, &v.Status, &v.Region, &v.TU, &hours, &special, &opens, &closes, &v.Special,
+			&v.StatusDate, &v.Format, &v.Owner, &v.LegalEntity, &v.Franchise); err != nil {
 			return err
+		}
+		if len(hours) > 0 && string(hours) != "null" {
+			var h models.StoreHours
+			if err := json.Unmarshal(hours, &h); err != nil {
+				return err
+			}
+			v.Hours = &h
 		}
 		switch {
 		case special.Valid:
@@ -79,12 +89,8 @@ func (s *Storage) StoreMonitor(ctx context.Context, tz, period string) (models.S
 			if v.Special == "" {
 				v.Special = "особый день"
 			}
-		case len(hours) > 0:
-			var h models.StoreHours
-			if err := json.Unmarshal(hours, &h); err != nil {
-				return err
-			}
-			if d := h[weekday]; d != nil {
+		case v.Hours != nil:
+			if d := v.Hours[weekday]; d != nil {
 				v.Opens, v.Closes = d[0], d[1]
 			} else {
 				v.DayOff = true
@@ -92,6 +98,23 @@ func (s *Storage) StoreMonitor(ctx context.Context, tz, period string) (models.S
 		}
 		index[v.StoreID] = len(out.Stores)
 		out.Stores = append(out.Stores, v)
+		return nil
+	})
+	if err != nil {
+		return out, err
+	}
+
+	// The special days of the stores from the day shown on (the card of a store).
+	err = each(`SELECT store_id::text,to_char(day,'YYYY-MM-DD'),is_open,COALESCE(to_char(opens,'HH24:MI'),''),COALESCE(to_char(closes,'HH24:MI'),''),reason
+ FROM store_special_days WHERE day>=$1::date ORDER BY store_id,day`, []any{day}, func(r *sql.Rows) error {
+		var id string
+		var d models.StoreSpecialDay
+		if err := r.Scan(&id, &d.Day, &d.Open, &d.Opens, &d.Closes, &d.Reason); err != nil {
+			return err
+		}
+		if v := store(id); v != nil {
+			v.SpecialDays = append(v.SpecialDays, d)
+		}
 		return nil
 	})
 	if err != nil {

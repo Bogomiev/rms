@@ -15,6 +15,8 @@ import (
 type StoreDirectoryService interface {
 	Directory(context.Context) (models.StoreDirectory, error)
 	PatchStores(context.Context, []string, models.StorePatch) ([]models.DirectoryStore, error)
+	Card(context.Context, string) (models.StoreCard, error)
+	PatchCard(context.Context, string, models.StorePatch) (models.DirectoryStore, error)
 	Owners(context.Context) ([]models.StoreOwner, error)
 	SaveOwner(context.Context, models.StoreOwner) (models.StoreOwner, error)
 	DeleteOwner(context.Context, int64) error

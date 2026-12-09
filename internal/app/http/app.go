@@ -192,6 +192,9 @@ func New(cfg Config, deps Dependencies) *App {
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.AppAccess(models.AppTerritory)).Get("/sales/stores", handler.StoreMonitor)
 	// The sales of a store by hour (the store card of «АРМ ТУ»).
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.AppAccess(models.AppTerritory)).Get("/sales/stores/{id}/hours", handler.StoreHours)
+	// The card of a store in «АРМ ТУ» (the stores directory): read and changed by everyone given «АРМ ТУ».
+	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.AppAccess(models.AppTerritory)).Get("/sales/stores/{id}/card", handler.StoreCard)
+	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.AppAccess(models.AppTerritory)).Put("/sales/stores/{id}/card", handler.PatchStoreCard)
 	// A seller of a store comes in or out (the site of the store; any signed-in user); the favourite stores of the user.
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Post("/sellers/events", handler.SellerEvent)
 	// The last action of the seller chosen on a device of a store (the site, at most every 5 minutes).
