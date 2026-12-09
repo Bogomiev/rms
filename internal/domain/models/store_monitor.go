@@ -28,6 +28,13 @@ type StoreMonitorStore struct {
 	Closes       string               `json:"closes"`
 	DayOff       bool                 `json:"day_off"`
 	Special      string               `json:"special"`
+	StatusDate   string               `json:"status_date"`
+	Format       string               `json:"format"`
+	Owner        string               `json:"owner"`
+	LegalEntity  string               `json:"legal_entity"`
+	Franchise    bool                 `json:"franchise"`
+	Hours        *StoreHours          `json:"hours"`
+	SpecialDays  []StoreSpecialDay    `json:"special_days"`
 	FirstReceipt string               `json:"first_receipt"`
 	Plan         *float64             `json:"plan"`
 	MonthPlan    *float64             `json:"month_plan,omitempty"`
@@ -42,6 +49,8 @@ type StoreMonitorStore struct {
 // The store of the monitoring also has (the stores directory): Status — on or opening, Region and TU — the names of
 // its region and territorial manager, Opens/Closes — its hours on the day ("" — not set; a special day overrides),
 // DayOff — a day off, Special — the reason of a special day; FirstReceipt — the time of the first receipt of the day.
+// The card of the store: StatusDate — the date of its status, Format, Owner with LegalEntity and Franchise, Hours — the
+// usual hours of the week (nil — not set), SpecialDays — the special days from the day shown on.
 
 // StoreHoursSales is the sales of a store by hour on the day: Fact — the receipts of the hour, Usual — the share of the
 // sales of a day the store usually makes in that hour (the last four weeks).

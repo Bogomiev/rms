@@ -26,6 +26,15 @@ type DirectoryStore struct {
 	SpecialDays []StoreSpecialDay `json:"special_days"`
 }
 
+// StoreCard is the card of a store for «АРМ ТУ»: the store of the directory (all its special days) with the owners, the
+// regions and the users to choose the territorial manager from.
+type StoreCard struct {
+	Store   DirectoryStore       `json:"store"`
+	Owners  []StoreOwner         `json:"owners"`
+	Regions []Region             `json:"regions"`
+	Users   []StoreDirectoryUser `json:"users"`
+}
+
 // StoreHours is the usual hours of a store: 7 days from Monday, ["10:00","22:00"] or null — a day off.
 type StoreHours [7]*[2]string
 

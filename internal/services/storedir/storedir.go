@@ -80,6 +80,38 @@ func (s *Service) PatchStores(ctx context.Context, ids []string, p models.StoreP
 	return v, services.PersonnelError(err)
 }
 
+// Card is the card of a store («АРМ ТУ»): the store with the owners, the regions and the users to choose from.
+func (s *Service) Card(ctx context.Context, id string) (models.StoreCard, error) {
+	v, err := uuid.Parse(id)
+	if err != nil || v == uuid.Nil {
+		return models.StoreCard{}, services.ErrNotFound
+	}
+	d, err := s.storage.StoreDirectory(ctx)
+	if err != nil {
+		return models.StoreCard{}, services.PersonnelError(err)
+	}
+	for _, st := range d.Stores {
+		if st.ID == v {
+			return models.StoreCard{Store: st, Owners: d.Owners, Regions: d.Regions, Users: d.Users}, nil
+		}
+	}
+	return models.StoreCard{}, services.ErrNotFound
+}
+
+// PatchCard changes the card of a store from «АРМ ТУ» (the sale point tag stays: it is of the administration) and returns
+// the store changed.
+func (s *Service) PatchCard(ctx context.Context, id string, p models.StorePatch) (models.DirectoryStore, error) {
+	p.SalePointTag = nil
+	v, err := s.PatchStores(ctx, []string{id}, p)
+	if err != nil {
+		return models.DirectoryStore{}, err
+	}
+	if len(v) != 1 {
+		return models.DirectoryStore{}, services.ErrNotFound
+	}
+	return v[0], nil
+}
+
 func validPatch(p *models.StorePatch) bool {
 	if p.SalePointTag != nil && utf8.RuneCountInString(*p.SalePointTag) > maxTag {
 		return false

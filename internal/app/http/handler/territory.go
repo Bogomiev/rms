@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/go-chi/chi/v5"
 	"rms/internal/domain/models"
 )
 
@@ -68,4 +69,29 @@ func (h *Handler) SetFavoriteStores(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stopperResult(w, r, h.territory.SetFavorites(r.Context(), user, in))
+}
+
+// StoreCard is the card of a store for «АРМ ТУ»: {store, owners, regions, users}.
+func (h *Handler) StoreCard(w http.ResponseWriter, r *http.Request) {
+	v, err := h.storeDirectory.Card(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	resourceResponse(w, r, v)
+}
+
+// PatchStoreCard changes the card of a store from «АРМ ТУ» (the fields given, as the directory; no sale point tag) and
+// returns the store changed.
+func (h *Handler) PatchStoreCard(w http.ResponseWriter, r *http.Request) {
+	var in models.StorePatch
+	if !decodeRequest(w, r, &in) {
+		return
+	}
+	v, err := h.storeDirectory.PatchCard(r.Context(), chi.URLParam(r, "id"), in)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	resourceResponse(w, r, v)
 }
