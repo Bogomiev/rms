@@ -233,17 +233,18 @@ func (s *Storage) StoreMonitor(ctx context.Context, tz, period string) (models.S
 	// The tasks of the day as the stores see them (TaskCurrent), done ones too: started today, and the open
 	// «Стопперы» and «Печать ценников» of earlier days; «Печать ценников» while it has tags to print or printed today.
 	// Yesterday: the tasks started that day as they ended («Печать ценников» is a standing task: not a task of a day).
+	// The tasks a store added by hand (manual) are not shown: only those given to the stores.
 	tasks := `SELECT t.store_id::text,tt.name,tt.short_name,tt.service,t.status,to_char(t.start,'HH24:MI'),
  CASE WHEN tt.service='price_print' THEN `+priceTagPendingTags+` END
  FROM tasks t JOIN task_types tt ON tt.id=t.type_id
- WHERE t.status<>'cancelled' AND t.start<$2::timestamp AND t.start<=$3::timestamp
+ WHERE t.status<>'cancelled' AND NOT t.manual AND t.start<$2::timestamp AND t.start<=$3::timestamp
  AND (t.start>=$1::timestamp OR tt.service IN `+oneActiveServices+` AND t.status IN ('new','in_progress'))
  AND (tt.service<>'price_print' OR `+priceTagShown("$1")+`)
  ORDER BY tt.sort_order,t.start,t.id`
 	if yesterday {
 		tasks = `SELECT t.store_id::text,tt.name,tt.short_name,tt.service,t.status,to_char(t.start,'HH24:MI'),NULL::bigint
  FROM tasks t JOIN task_types tt ON tt.id=t.type_id
- WHERE t.status<>'cancelled' AND t.start>=$1::timestamp AND t.start<$2::timestamp AND $3::timestamp IS NOT NULL AND tt.service<>'price_print'
+ WHERE t.status<>'cancelled' AND NOT t.manual AND t.start>=$1::timestamp AND t.start<$2::timestamp AND $3::timestamp IS NOT NULL AND tt.service<>'price_print'
  ORDER BY tt.sort_order,t.start,t.id`
 	}
 	err = each(tasks, []any{day, next, now.Format("2006-01-02 15:04:05")}, func(r *sql.Rows) error {
