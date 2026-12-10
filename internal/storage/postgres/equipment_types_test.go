@@ -102,6 +102,33 @@ func TestEquipmentTypes(t *testing.T) {
 	if v := types[len(types)-1]; v.ID != desk || v.Kind != "furniture" {
 		t.Fatalf("kind: %+v", v)
 	}
+	// The icon of a type is of one of its groups, chosen by hand; a group the type lost is no longer its icon.
+	iconOf := func() *int64 {
+		types, _ := s.EquipmentTypes(ctx)
+		for _, v := range types {
+			if v.ID == id {
+				return v.IconGroupID
+			}
+		}
+		return nil
+	}
+	if iconOf() != nil {
+		t.Fatal("an icon by default")
+	}
+	icon := groups[3].ID
+	gt.IconGroupID = &icon
+	if err = s.SaveEquipmentType(ctx, id, gt); err != nil || iconOf() == nil || *iconOf() != icon {
+		t.Fatalf("icon group: %v %v", err, iconOf())
+	}
+	gt.GroupIDs = &[]int64{gastro.ID}
+	if err = s.SaveEquipmentType(ctx, id, gt); err != nil || iconOf() != nil {
+		t.Fatalf("icon of a lost group: %v %v", err, iconOf())
+	}
+	unknown := int64(32000)
+	gt.IconGroupID = &unknown
+	if err = s.SaveEquipmentType(ctx, id, gt); err == nil {
+		t.Fatal("an unknown icon group")
+	}
 
 	cold.Mode = nil
 	cold.Class = "none"

@@ -2,9 +2,14 @@ package position
 
 import (
 	"context"
+	"unicode/utf8"
+
 	"rms/internal/domain/models"
 	"rms/internal/services"
 )
+
+// maxTitle — the title of a position for people (the code is its name).
+const maxTitle = 100
 
 type Storage interface {
 	Positions(context.Context, models.UserPage) ([]models.Position, error)
@@ -31,7 +36,7 @@ func (s *Position) PositionByID(ctx context.Context, id int64) (models.Position,
 	return v, services.PersonnelError(e)
 }
 func validate(in models.PositionInput) error {
-	if !services.ValidName(in.Name) {
+	if !services.ValidName(in.Name) || utf8.RuneCountInString(in.Title) > maxTitle {
 		return services.ErrInvalid
 	}
 	seen := map[int64]bool{}

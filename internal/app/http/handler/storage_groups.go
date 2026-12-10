@@ -17,6 +17,8 @@ type StorageGroupService interface {
 	DeleteStorageGroup(context.Context, int64) error
 	Products(context.Context) ([]models.StorageGroupProduct, error)
 	SetProductsStorageGroup(context.Context, models.StorageGroupAssignInput) error
+	Hierarchy(context.Context) ([]models.StorageHierarchyNode, error)
+	SetHierarchyStorageGroup(context.Context, models.StorageHierarchyAssignInput) error
 }
 
 func (h *Handler) ConfigureStorageGroups(s StorageGroupService) { h.storageGroups = s }
@@ -74,4 +76,24 @@ func (h *Handler) SetProductsStorageGroup(w http.ResponseWriter, r *http.Request
 		return
 	}
 	stopperResult(w, r, h.storageGroups.SetProductsStorageGroup(r.Context(), in))
+}
+
+// StorageHierarchy is the product hierarchy of 1C with the storage group of every node.
+func (h *Handler) StorageHierarchy(w http.ResponseWriter, r *http.Request) {
+	v, e := h.storageGroups.Hierarchy(r.Context())
+	if e != nil {
+		writeServiceError(w, r, e)
+		return
+	}
+	resourceResponse(w, r, v)
+}
+
+// SetHierarchyStorageGroup gives nodes of the product hierarchy a storage group ({nodes, storage_group_id}; null — the
+// group of the node above).
+func (h *Handler) SetHierarchyStorageGroup(w http.ResponseWriter, r *http.Request) {
+	var in models.StorageHierarchyAssignInput
+	if !decodeRequestLimit(w, r, &in, 1<<20) {
+		return
+	}
+	stopperResult(w, r, h.storageGroups.SetHierarchyStorageGroup(r.Context(), in))
 }

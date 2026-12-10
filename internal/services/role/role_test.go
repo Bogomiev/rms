@@ -63,7 +63,7 @@ func TestRoleApps(t *testing.T) {
 		in    models.RoleInput
 		valid bool
 	}{
-		"all":         {models.RoleInput{Name: "territory", Title: "ТУ", Apps: apps("stoppers", "territory", "equipment", "sales-plans")}, true},
+		"all":         {models.RoleInput{Name: "territory", Title: "ТУ", Apps: apps("store", "stoppers", "territory", "equipment", "sales-plans")}, true},
 		"none":        {models.RoleInput{Name: "territory", Apps: apps()}, true},
 		"kept":        {models.RoleInput{Name: "territory"}, true},
 		"admin app":   {models.RoleInput{Name: "territory", Apps: apps("admin")}, false},

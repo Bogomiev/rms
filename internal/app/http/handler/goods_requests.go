@@ -1,0 +1,85 @@
+package handler
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/go-chi/render"
+	"rms/internal/domain/models"
+)
+
+// GoodsRequestService is the block «Заявки» of «АРМ товароведа»: the requests of the stores for approval.
+type GoodsRequestService interface {
+	Requests(context.Context) ([]models.Markdown, error)
+	Decide(context.Context, int64, bool, models.GoodsRequestDecision, int64) (models.Markdown, error)
+	Check(context.Context, int64, int64) (models.Markdown, error)
+	Revoke(context.Context, int64, int64) (models.Markdown, error)
+}
+
+func (h *Handler) ConfigureGoodsRequests(s GoodsRequestService) { h.goodsRequests = s }
+
+// GoodsRequests lists the requests: the active ones and those changed in the last days.
+func (h *Handler) GoodsRequests(w http.ResponseWriter, r *http.Request) {
+	v, e := h.goodsRequests.Requests(r.Context())
+	if e != nil {
+		writeServiceError(w, r, e)
+		return
+	}
+	resourceResponse(w, r, v)
+}
+
+func (h *Handler) ApproveGoodsRequest(w http.ResponseWriter, r *http.Request) {
+	h.decideGoodsRequest(w, r, true)
+}
+func (h *Handler) RejectGoodsRequest(w http.ResponseWriter, r *http.Request) {
+	h.decideGoodsRequest(w, r, false)
+}
+
+func (h *Handler) decideGoodsRequest(w http.ResponseWriter, r *http.Request, approve bool) {
+	user, ok := claimsUser(w, r)
+	if !ok {
+		return
+	}
+	id, ok := resourceID(w, r)
+	if !ok {
+		return
+	}
+	var in models.GoodsRequestDecision
+	if !decodeRequest(w, r, &in) {
+		return
+	}
+	v, e := h.goodsRequests.Decide(r.Context(), id, approve, in, user)
+	if e != nil {
+		writeServiceError(w, r, e)
+		return
+	}
+	render.Status(r, http.StatusOK)
+	resourceResponse(w, r, v)
+}
+
+// CheckGoodsRequest marks a markdown approved automatically as checked.
+func (h *Handler) CheckGoodsRequest(w http.ResponseWriter, r *http.Request) {
+	h.changeGoodsRequest(w, r, h.goodsRequests.Check)
+}
+
+// RevokeGoodsRequest cancels the approval of a request: it is pending again.
+func (h *Handler) RevokeGoodsRequest(w http.ResponseWriter, r *http.Request) {
+	h.changeGoodsRequest(w, r, h.goodsRequests.Revoke)
+}
+
+func (h *Handler) changeGoodsRequest(w http.ResponseWriter, r *http.Request, change func(context.Context, int64, int64) (models.Markdown, error)) {
+	user, ok := claimsUser(w, r)
+	if !ok {
+		return
+	}
+	id, ok := resourceID(w, r)
+	if !ok {
+		return
+	}
+	v, e := change(r.Context(), id, user)
+	if e != nil {
+		writeServiceError(w, r, e)
+		return
+	}
+	resourceResponse(w, r, v)
+}

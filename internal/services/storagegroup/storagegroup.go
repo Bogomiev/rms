@@ -31,7 +31,9 @@ type Storage interface {
 	SaveStorageGroup(context.Context, int64, models.StorageGroupInput) error
 	DeleteStorageGroup(context.Context, int64) error
 	StorageGroupProducts(context.Context) ([]models.StorageGroupProduct, error)
-	SetProductsStorageGroup(context.Context, []uuid.UUID, *int64) error
+	SetProductsStorageGroup(context.Context, []uuid.UUID, *int64, bool) error
+	StorageHierarchy(context.Context) ([]models.StorageHierarchyNode, error)
+	SetHierarchyStorageGroup(context.Context, []uuid.UUID, *int64) error
 }
 type Service struct{ storage Storage }
 
@@ -98,14 +100,39 @@ func (s *Service) Products(ctx context.Context) ([]models.StorageGroupProduct, e
 	v, e := s.storage.StorageGroupProducts(ctx)
 	return v, services.PersonnelError(e)
 }
-func (s *Service) SetProductsStorageGroup(ctx context.Context, in models.StorageGroupAssignInput) error {
-	if len(in.Products) == 0 || len(in.Products) > maxProducts || in.StorageGroupID != nil && *in.StorageGroupID <= 0 {
-		return services.ErrInvalid
+
+// validAssign accepts 1..maxProducts identifiers, none of them zero, and no group or a positive one.
+func validAssign(ids []uuid.UUID, group *int64) bool {
+	if len(ids) == 0 || len(ids) > maxProducts || group != nil && *group <= 0 {
+		return false
 	}
-	for _, id := range in.Products {
+	for _, id := range ids {
 		if id == uuid.Nil {
-			return services.ErrInvalid
+			return false
 		}
 	}
-	return services.PersonnelError(s.storage.SetProductsStorageGroup(ctx, in.Products, in.StorageGroupID))
+	return true
+}
+
+// SetProductsStorageGroup sets the group of the products by hand: a group, none (no group), or — neither — the group
+// of the hierarchy.
+func (s *Service) SetProductsStorageGroup(ctx context.Context, in models.StorageGroupAssignInput) error {
+	if !validAssign(in.Products, in.StorageGroupID) || in.None && in.StorageGroupID != nil {
+		return services.ErrInvalid
+	}
+	return services.PersonnelError(s.storage.SetProductsStorageGroup(ctx, in.Products, in.StorageGroupID, in.None))
+}
+
+// Hierarchy is the product hierarchy of 1C with the storage group of every node.
+func (s *Service) Hierarchy(ctx context.Context) ([]models.StorageHierarchyNode, error) {
+	v, e := s.storage.StorageHierarchy(ctx)
+	return v, services.PersonnelError(e)
+}
+
+// SetHierarchyStorageGroup gives the nodes of the hierarchy a storage group (nil — the group of the node above).
+func (s *Service) SetHierarchyStorageGroup(ctx context.Context, in models.StorageHierarchyAssignInput) error {
+	if !validAssign(in.Nodes, in.StorageGroupID) {
+		return services.ErrInvalid
+	}
+	return services.PersonnelError(s.storage.SetHierarchyStorageGroup(ctx, in.Nodes, in.StorageGroupID))
 }

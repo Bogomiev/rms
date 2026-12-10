@@ -64,8 +64,12 @@ func valid(in *models.EquipmentTypeInput) bool {
 	if in.Kind == "" {
 		in.Kind = "trade"
 	}
-	if !kinds[in.Kind] || !validIDs(in.GroupIDs) {
+	if !kinds[in.Kind] || !validIDs(in.GroupIDs) || in.IconGroupID != nil && *in.IconGroupID <= 0 {
 		return false
+	}
+	// The icon is of a storage group: equipment that is not trade has none.
+	if in.Kind != "trade" {
+		in.IconGroupID = nil
 	}
 	// Only trade equipment has a temperature mode and storage groups.
 	if in.Kind != "trade" && (in.Class != "none" || in.GroupIDs != nil && len(*in.GroupIDs) > 0) {
@@ -104,7 +108,7 @@ func (s *Service) AddEquipmentType(ctx context.Context, in models.EquipmentTypeI
 	if e != nil {
 		return models.EquipmentType{}, services.PersonnelError(e)
 	}
-	return models.EquipmentType{ID: id, Name: in.Name, Kind: in.Kind, Class: in.Class, Mode: in.Mode, Code: in.Code, Color: in.Color, Frames: in.Frames, Hint: in.Hint}, nil
+	return models.EquipmentType{ID: id, Name: in.Name, Kind: in.Kind, Class: in.Class, Mode: in.Mode, Code: in.Code, Color: in.Color, Frames: in.Frames, Hint: in.Hint, IconGroupID: in.IconGroupID}, nil
 }
 func (s *Service) SaveEquipmentType(ctx context.Context, id int64, in models.EquipmentTypeInput) error {
 	if id <= 0 || !valid(&in) {

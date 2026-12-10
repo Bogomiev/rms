@@ -20,16 +20,21 @@ type RoleInput struct {
 	Apps        *[]string `json:"apps"`
 }
 
-// The applications a role may open: «Стопперы», «АРМ ТУ», «Оборудование», «Планы продаж».
+// The applications a role may open: «Магазин» (the services of a store on the home page of the site), «Стопперы»,
+// «АРМ ТУ», «Оборудование», «Планы продаж».
 const (
+	AppStore      = "store"
 	AppStoppers   = "stoppers"
 	AppTerritory  = "territory"
 	AppEquipment  = "equipment"
 	AppSalesPlans = "sales-plans"
+	// AppMerchandiser is «АРМ товароведа»: the requests of the stores for approval (markdowns, returns, write-offs).
+	AppMerchandiser = "merchandiser"
 )
 
-var RoleApps = []string{AppStoppers, AppTerritory, AppEquipment, AppSalesPlans}
+var RoleApps = []string{AppStore, AppStoppers, AppTerritory, AppEquipment, AppSalesPlans, AppMerchandiser}
 
+// Position is a position of the users: Name — its code (RMS knows the admin position by it), Title — for people.
 type Position struct {
 	SellerSelectionAvailable bool `json:"seller_selection_available"`
 	StoreSelectionAvailable  bool `json:"store_selection_available"`
@@ -37,6 +42,7 @@ type Position struct {
 
 	ID    int64  `json:"id"`
 	Name  string `json:"name"`
+	Title string `json:"title"`
 	Roles []Role `json:"roles"`
 }
 type UserInput struct {
@@ -53,6 +59,7 @@ type PositionInput struct {
 	StoreSelectionRequired   bool `json:"store_selection_required"`
 
 	Name    string  `json:"name"`
+	Title   string  `json:"title"`
 	RoleIDs []int64 `json:"role_ids"`
 }
 

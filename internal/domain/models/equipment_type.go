@@ -16,7 +16,8 @@ type TemperatureMode struct {
 // engineering or other; only trade types have a temperature mode and storage groups. Class is the temperature class:
 // cool, low, frz or none; a type of class none has no temperature mode (Mode is nil). Code (up to 3 characters) marks the type on the plan, empty — its number
 // within its storage group; Color is a key of the palette of the page. Frames and Hint are the rules of
-// shooting the equipment with the bot.
+// shooting the equipment with the bot. IconGroupID is the storage group whose icon marks the type (one of the groups it
+// is allowed for; nil — chosen automatically: the group it is the default type of, else the first one).
 type EquipmentType struct {
 	ID     int64            `json:"id"`
 	Name   string           `json:"name"`
@@ -27,6 +28,7 @@ type EquipmentType struct {
 	Color  string           `json:"color"`
 	Frames int              `json:"frames"`
 	Hint   string           `json:"hint"`
+	IconGroupID *int64      `json:"icon_group_id"`
 }
 
 // EquipmentTypeInput is a type to save. GroupIDs are the storage groups the type is allowed for (nil — keep them);
@@ -41,6 +43,7 @@ type EquipmentTypeInput struct {
 	Color    string           `json:"color"`
 	Frames   int              `json:"frames"`
 	Hint     string           `json:"hint"`
+	IconGroupID *int64        `json:"icon_group_id"`
 }
 
 // EquipmentModel is a model of store equipment. It belongs to a type and by default takes its temperature mode;

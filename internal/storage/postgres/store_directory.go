@@ -29,7 +29,7 @@ func (s *Storage) StoreDirectory(ctx context.Context) (models.StoreDirectory, er
 	if err != nil {
 		return models.StoreDirectory{}, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT u.id,u.name,COALESCE(p.name,'') FROM users u LEFT JOIN positions p ON p.id=u.position ORDER BY u.name,u.id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT u.id,u.name,COALESCE(COALESCE(NULLIF(p.title,''),p.name),'') FROM users u LEFT JOIN positions p ON p.id=u.position ORDER BY u.name,u.id`)
 	if err != nil {
 		return models.StoreDirectory{}, err
 	}

@@ -42,6 +42,7 @@ type Handler struct {
 	equipmentModels   EquipmentModelService
 	storeEquipment    StoreEquipmentService
 	markdowns         MarkdownService
+	goodsRequests     GoodsRequestService
 	salesPlans        SalesPlanService
 	territory         TerritoryService
 	storeDirectory    StoreDirectoryService
