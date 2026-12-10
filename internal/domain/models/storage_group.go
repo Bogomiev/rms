@@ -32,19 +32,47 @@ type StorageGroupInput struct {
 	TypeIDs       *[]int64 `json:"type_ids"`
 }
 
-// StorageGroupProduct is a catalog product with its storage group (nil — not set). ThermalMode is the 1C
-// flag of the product; Active marks the active assortment (stock above zero in at least one store).
+// StorageGroupProduct is a catalog product with its storage group (nil — none): its own one (Own — set by hand, a
+// group or none) or else the group of the product hierarchy (HierarchyGroupID — the nearest node above the product
+// with a group; nil — none). HierarchyID is the node of the product hierarchy of 1C (nil — not in the hierarchy).
+// ThermalMode is the 1C flag of the product; Active marks the active assortment (stock above zero in at least one
+// store).
 type StorageGroupProduct struct {
-	ID             uuid.UUID `json:"id"`
-	Code           string    `json:"code"`
-	Name           string    `json:"name"`
-	ThermalMode    bool      `json:"thermal_mode"`
-	Active         bool      `json:"active"`
-	StorageGroupID *int64    `json:"storage_group_id"`
+	ID               uuid.UUID  `json:"id"`
+	Code             string     `json:"code"`
+	Name             string     `json:"name"`
+	ThermalMode      bool       `json:"thermal_mode"`
+	Active           bool       `json:"active"`
+	StorageGroupID   *int64     `json:"storage_group_id"`
+	Own              bool       `json:"own"`
+	HierarchyGroupID *int64     `json:"hierarchy_group_id"`
+	HierarchyID      *uuid.UUID `json:"hierarchy_id"`
 }
 
-// StorageGroupAssignInput sets the storage group of products; a nil group clears it.
+// StorageGroupAssignInput sets the storage group of products by hand; a nil group gives them the group of the
+// hierarchy, None — no group whatever the hierarchy gives.
 type StorageGroupAssignInput struct {
 	Products       []uuid.UUID `json:"products"`
+	StorageGroupID *int64      `json:"storage_group_id"`
+	None           bool        `json:"none"`
+}
+
+// StorageHierarchyNode is a node of the product hierarchy of 1C (in the order of the tree, depth first) with the
+// storage group it gives its products (StorageGroupID; nil — the group of the node above). ParentID is nil for a root;
+// Level — 0 for a root, then the depth; Marked — marked for deletion in 1C.
+type StorageHierarchyNode struct {
+	ID             uuid.UUID  `json:"id"`
+	ParentID       *uuid.UUID `json:"parent_id"`
+	Code           string     `json:"code"`
+	Name           string     `json:"name"`
+	Level          int        `json:"level"`
+	Marked         bool       `json:"marked"`
+	StorageGroupID *int64     `json:"storage_group_id"`
+}
+
+// StorageHierarchyAssignInput sets the storage group of nodes of the hierarchy; a nil group — the group of the node
+// above.
+type StorageHierarchyAssignInput struct {
+	Nodes          []uuid.UUID `json:"nodes"`
 	StorageGroupID *int64      `json:"storage_group_id"`
 }

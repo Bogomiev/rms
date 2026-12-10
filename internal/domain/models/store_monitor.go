@@ -76,7 +76,8 @@ type StoreMonitorSeller struct {
 }
 
 // StoreMonitorTask is a task of the day of a store (as the store sees it among its current tasks, done ones too):
-// Status — new, in_progress or completed; Start — the time it starts; Pending — the tags to print of «Печать ценников».
+// Status — new, in_progress or completed; Start — the time it starts; Pending — the tags to print of «Печать ценников»,
+// the receipts not accepted of «Приёмка» (Total — the receipts of the task).
 type StoreMonitorTask struct {
 	Name      string `json:"name"`
 	ShortName string `json:"short_name"`
@@ -84,4 +85,11 @@ type StoreMonitorTask struct {
 	Status    string `json:"status"`
 	Start     string `json:"start"`
 	Pending   *int64 `json:"pending"`
+	Total     *int64 `json:"total,omitempty"`
 }
+
+// The task «Приёмка» of a day: not a task of the task types, made of the receipts of goods of the store (goods_receipts).
+const (
+	ReceiptTaskName    = "Приёмка"
+	ReceiptTaskService = "goods_receipt"
+)

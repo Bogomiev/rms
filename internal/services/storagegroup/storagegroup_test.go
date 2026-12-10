@@ -19,7 +19,11 @@ func (s *stub) AddStorageGroup(_ context.Context, in models.StorageGroupInput) (
 	s.saved = in
 	return 7, nil
 }
-func (s *stub) SetProductsStorageGroup(context.Context, []uuid.UUID, *int64) error { return nil }
+func (s *stub) SetProductsStorageGroup(context.Context, []uuid.UUID, *int64, bool) error { return nil }
+func (s *stub) StorageHierarchy(context.Context) ([]models.StorageHierarchyNode, error) {
+	return nil, nil
+}
+func (s *stub) SetHierarchyStorageGroup(context.Context, []uuid.UUID, *int64) error { return nil }
 
 func TestValidation(t *testing.T) {
 	st := &stub{}
@@ -47,12 +51,25 @@ func TestValidation(t *testing.T) {
 	}
 
 	zero := int64(0)
-	for _, in := range []models.StorageGroupAssignInput{{}, {Products: []uuid.UUID{uuid.Nil}}, {Products: []uuid.UUID{uuid.New()}, StorageGroupID: &zero}} {
+	one := int64(1)
+	// A group and none at once is invalid.
+	for _, in := range []models.StorageGroupAssignInput{{}, {Products: []uuid.UUID{uuid.Nil}}, {Products: []uuid.UUID{uuid.New()}, StorageGroupID: &zero}, {Products: []uuid.UUID{uuid.New()}, StorageGroupID: &one, None: true}} {
 		if err = s.SetProductsStorageGroup(ctx, in); !errors.Is(err, services.ErrInvalid) {
 			t.Fatalf("%+v accepted: %v", in, err)
 		}
 	}
 	if err = s.SetProductsStorageGroup(ctx, models.StorageGroupAssignInput{Products: []uuid.UUID{uuid.New()}}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.SetProductsStorageGroup(ctx, models.StorageGroupAssignInput{Products: []uuid.UUID{uuid.New()}, None: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range []models.StorageHierarchyAssignInput{{}, {Nodes: []uuid.UUID{uuid.Nil}}, {Nodes: []uuid.UUID{uuid.New()}, StorageGroupID: &zero}} {
+		if err = s.SetHierarchyStorageGroup(ctx, in); !errors.Is(err, services.ErrInvalid) {
+			t.Fatalf("%+v accepted: %v", in, err)
+		}
+	}
+	if err = s.SetHierarchyStorageGroup(ctx, models.StorageHierarchyAssignInput{Nodes: []uuid.UUID{uuid.New()}, StorageGroupID: &one}); err != nil {
 		t.Fatal(err)
 	}
 }

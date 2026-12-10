@@ -10,7 +10,7 @@ import (
 	"rms/internal/domain/models"
 )
 
-const equipmentTypeColumns = "id,name,kind,class,temp_set::float8,temp_lo::float8,temp_hi::float8,alarm_lo::float8,alarm_hi::float8,alarm_delay,code,color,frames,hint"
+const equipmentTypeColumns = "id,name,kind,class,temp_set::float8,temp_lo::float8,temp_hi::float8,alarm_lo::float8,alarm_hi::float8,alarm_delay,code,color,frames,hint,CASE WHEN EXISTS(SELECT 1 FROM equipment_type_groups x WHERE x.type_id=equipment_types.id AND x.group_id=icon_group_id) THEN icon_group_id::int8 END"
 
 func (s *Storage) EquipmentTypes(ctx context.Context) ([]models.EquipmentType, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT "+equipmentTypeColumns+" FROM equipment_types ORDER BY id")
@@ -24,7 +24,7 @@ func (s *Storage) EquipmentTypes(ctx context.Context) ([]models.EquipmentType, e
 		var set, lo, hi sql.NullFloat64
 		var delay sql.NullInt64
 		var alarmLo, alarmHi *float64
-		if err = rows.Scan(&v.ID, &v.Name, &v.Kind, &v.Class, &set, &lo, &hi, &alarmLo, &alarmHi, &delay, &v.Code, &v.Color, &v.Frames, &v.Hint); err != nil {
+		if err = rows.Scan(&v.ID, &v.Name, &v.Kind, &v.Class, &set, &lo, &hi, &alarmLo, &alarmHi, &delay, &v.Code, &v.Color, &v.Frames, &v.Hint, &v.IconGroupID); err != nil {
 			return nil, err
 		}
 		if set.Valid {
@@ -74,6 +74,13 @@ func setTypeGroups(ctx context.Context, tx *sql.Tx, id int64, in models.Equipmen
 	return err
 }
 
+// dropIconGroup forgets the icon group of a type that is not allowed for it (the icon is chosen automatically).
+func dropIconGroup(ctx context.Context, tx *sql.Tx, id int64) error {
+	_, err := tx.ExecContext(ctx, `UPDATE equipment_types t SET icon_group_id=NULL WHERE t.id=$1 AND t.icon_group_id IS NOT NULL
+ AND NOT EXISTS(SELECT 1 FROM equipment_type_groups x WHERE x.type_id=t.id AND x.group_id=t.icon_group_id)`, id)
+	return err
+}
+
 // tradeByDefault: no kind is trade equipment, as every type was before the kinds.
 func tradeByDefault(in *models.EquipmentTypeInput) {
 	if in.Kind == "" {
@@ -91,15 +98,18 @@ func (s *Storage) AddEquipmentType(ctx context.Context, in models.EquipmentTypeI
 	defer tx.Rollback()
 	var id int64
 	args := append([]any{in.Name, in.Class}, modeValues(in.Mode)...)
-	args = append(args, in.Code, in.Color, in.Frames, in.Hint, in.Kind)
-	if err = tx.QueryRowContext(ctx, `INSERT INTO equipment_types(name,class,temp_set,temp_lo,temp_hi,alarm_lo,alarm_hi,alarm_delay,code,color,frames,hint,kind)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`, args...).Scan(&id); err != nil {
+	args = append(args, in.Code, in.Color, in.Frames, in.Hint, in.Kind, in.IconGroupID)
+	if err = tx.QueryRowContext(ctx, `INSERT INTO equipment_types(name,class,temp_set,temp_lo,temp_hi,alarm_lo,alarm_hi,alarm_delay,code,color,frames,hint,kind,icon_group_id)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`, args...).Scan(&id); err != nil {
 		return 0, personnelError(err)
 	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO equipment_models(type_id,name,standard) VALUES($1,$2,true)", id, StandardModelName(in.Name)); err != nil {
 		return 0, personnelError(err)
 	}
 	if err = setTypeGroups(ctx, tx, id, in); err != nil {
+		return 0, err
+	}
+	if err = dropIconGroup(ctx, tx, id); err != nil {
 		return 0, err
 	}
 	return id, tx.Commit()
@@ -116,12 +126,15 @@ func (s *Storage) SaveEquipmentType(ctx context.Context, id int64, in models.Equ
 	}
 	defer tx.Rollback()
 	args := append([]any{id, in.Name, in.Class}, modeValues(in.Mode)...)
-	args = append(args, in.Code, in.Color, in.Frames, in.Hint, in.Kind)
+	args = append(args, in.Code, in.Color, in.Frames, in.Hint, in.Kind, in.IconGroupID)
 	if err = affected(tx.ExecContext(ctx, `UPDATE equipment_types SET name=$2,class=$3,temp_set=$4,temp_lo=$5,temp_hi=$6,alarm_lo=$7,alarm_hi=$8,
- alarm_delay=$9,code=$10,color=$11,frames=$12,hint=$13,kind=$14 WHERE id=$1`, args...)); err != nil {
-		return err
+ alarm_delay=$9,code=$10,color=$11,frames=$12,hint=$13,kind=$14,icon_group_id=$15 WHERE id=$1`, args...)); err != nil {
+		return personnelError(err)
 	}
 	if err = setTypeGroups(ctx, tx, id, in); err != nil {
+		return err
+	}
+	if err = dropIconGroup(ctx, tx, id); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE equipment_models SET name=$2 WHERE type_id=$1 AND standard AND name<>$2", id, StandardModelName(in.Name)); err != nil {

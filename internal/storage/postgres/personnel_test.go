@@ -22,20 +22,20 @@ func TestPersonnelLifecycle(t *testing.T) {
 	positions := position.New(db)
 	users := user.New(slog.New(slog.NewTextHandler(io.Discard, nil)), db)
 	// Free a permitted name before exercising role creation.
-	if _, err := db.db.ExecContext(ctx, "DELETE FROM position_roles WHERE role_id=(SELECT id FROM roles WHERE name='orders'); DELETE FROM roles WHERE name='orders'"); err != nil {
+	if _, err := db.db.ExecContext(ctx, "DELETE FROM position_roles WHERE role_id=(SELECT id FROM roles WHERE name='store'); DELETE FROM roles WHERE name='store'"); err != nil {
 		t.Fatal(err)
 	}
-	roleID, err := roles.AddRole(ctx, models.RoleInput{Name: "orders"})
+	roleID, err := roles.AddRole(ctx, models.RoleInput{Name: "store"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = roles.AddRole(ctx, models.RoleInput{Name: "orders"}); !errors.Is(err, services.ErrConflict) {
+	if _, err = roles.AddRole(ctx, models.RoleInput{Name: "store"}); !errors.Is(err, services.ErrConflict) {
 		t.Fatal("duplicate role", err)
 	}
-	if err = roles.SaveRole(ctx, roleID, models.RoleInput{Name: "orders"}); err != nil {
+	if err = roles.SaveRole(ctx, roleID, models.RoleInput{Name: "store"}); err != nil {
 		t.Fatal(err)
 	}
-	if err = roles.SaveRole(ctx, roleID, models.RoleInput{Name: "products"}); !errors.Is(err, services.ErrConflict) {
+	if err = roles.SaveRole(ctx, roleID, models.RoleInput{Name: "marketing"}); !errors.Is(err, services.ErrConflict) {
 		t.Fatal("duplicate role rename", err)
 	}
 	posID, err := positions.AddPosition(ctx, models.PositionInput{Name: "Cashier", SellerSelectionAvailable: true, StoreSelectionAvailable: true, StoreSelectionRequired: true, RoleIDs: []int64{roleID}})
@@ -48,12 +48,12 @@ func TestPersonnelLifecycle(t *testing.T) {
 	}
 
 	roleList, err := roles.RoleList(ctx, models.UserPage{Limit: 50})
-	// Migrations seed five roles, including manager for stoppers; the test adds orders.
-	if err != nil || len(roleList) != 7 || roleList[len(roleList)-1].Name != "orders" {
+	// Migrations seed admin, marketing for stoppers and store; the test adds store again.
+	if err != nil || len(roleList) != 3 || roleList[len(roleList)-1].Name != "store" {
 		t.Fatal("roles list", roleList, err)
 	}
 	roleRecord, err := roles.RoleByID(ctx, roleID)
-	if err != nil || roleRecord.Name != "orders" {
+	if err != nil || roleRecord.Name != "store" {
 		t.Fatal("role record", roleRecord, err)
 	}
 	positionList, err := positions.PositionList(ctx, models.UserPage{Limit: 50})
@@ -137,11 +137,11 @@ func TestPersonnelLifecycle(t *testing.T) {
 func TestMigration007SeedsExistingUsers(t *testing.T) {
 	db := authTestStorage(t)
 	ctx := context.Background()
-	// Recreate the state just before 007 inside this test's isolated schema (035 — the applications of the roles — is
-	// replayed after it).
+	// Recreate the state just before 007 inside this test's isolated schema (035 — the applications of the roles — and 039
+	// — the one store role and the titles of the positions — are replayed after it).
 	_, err := db.db.ExecContext(ctx, `ALTER TABLE users DROP COLUMN position;
  DROP TABLE role_apps; DROP TABLE position_roles; DROP TABLE positions; DROP TABLE roles;
- DELETE FROM schema_migrations WHERE version IN ('007_roles_positions.sql','035_role_apps.sql');
+ DELETE FROM schema_migrations WHERE version IN ('007_roles_positions.sql','035_role_apps.sql','039_store_role.sql');
  INSERT INTO users(name,user_token,password,is_admin) VALUES('Admin','admin','hash',false),('Employee','employee','hash',true);`)
 	if err != nil {
 		t.Fatal(err)
@@ -153,7 +153,7 @@ func TestMigration007SeedsExistingUsers(t *testing.T) {
 		token, position string
 		admin           bool
 		roles           int
-	}{{"admin", "admin", true, 1}, {"employee", "seller", false, 5}} {
+	}{{"admin", "Администратор", true, 1}, {"employee", "Продавец", false, 1}} {
 		u, err := db.User(ctx, tc.token)
 		if err != nil {
 			t.Fatal(err)

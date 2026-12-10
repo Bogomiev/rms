@@ -47,6 +47,7 @@ type Dependencies struct {
 	Models      hdlr.EquipmentModelService
 	Units       hdlr.StoreEquipmentService
 	Markdowns   hdlr.MarkdownService
+	Requests    hdlr.GoodsRequestService
 	SalesPlans  hdlr.SalesPlanService
 	Territory   hdlr.TerritoryService
 	StoreDir    hdlr.StoreDirectoryService
@@ -77,6 +78,7 @@ func New(cfg Config, deps Dependencies) *App {
 	handler.ConfigureEquipmentModels(deps.Models)
 	handler.ConfigureStoreEquipment(deps.Units)
 	handler.ConfigureMarkdowns(deps.Markdowns)
+	handler.ConfigureGoodsRequests(deps.Requests)
 	handler.ConfigureSalesPlans(deps.SalesPlans)
 	handler.ConfigureTerritory(deps.Territory)
 	handler.ConfigureStoreDirectory(deps.StoreDir)
@@ -151,6 +153,9 @@ func New(cfg Config, deps Dependencies) *App {
 		r.Post("/", handler.CreateStorageGroup)
 		r.Get("/products", handler.StorageGroupProducts)
 		r.Put("/products", handler.SetProductsStorageGroup)
+		// The storage group by the product hierarchy of 1C.
+		r.Get("/hierarchy", handler.StorageHierarchy)
+		r.Put("/hierarchy", handler.SetHierarchyStorageGroup)
 		r.Put("/{id}", handler.SaveStorageGroup)
 		r.Delete("/{id}", handler.DeleteStorageGroup)
 	})
@@ -209,6 +214,16 @@ func New(cfg Config, deps Dependencies) *App {
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Put("/favorite_stores", handler.SetFavoriteStores)
 	// Markdowns: a store sends batches and finishes them (any signed-in user of the store); a batch is approved
 	// automatically 20 minutes after it is sent (the markdown_approve job).
+	// «АРМ товароведа»: the requests of the stores for approval (markdowns, returns, write-offs) — for the roles given the
+	// application and the admins.
+	router.Route("/goods_requests", func(r chi.Router) {
+		r.Use(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.AppAccess(models.AppMerchandiser))
+		r.Get("/", handler.GoodsRequests)
+		r.Put("/{id}/approve", handler.ApproveGoodsRequest)
+		r.Put("/{id}/reject", handler.RejectGoodsRequest)
+		r.Put("/{id}/check", handler.CheckGoodsRequest)
+		r.Put("/{id}/revoke", handler.RevokeGoodsRequest)
+	})
 	router.Route("/markdowns", func(r chi.Router) {
 		r.Use(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth))
 		r.Get("/", handler.StoreMarkdownList)

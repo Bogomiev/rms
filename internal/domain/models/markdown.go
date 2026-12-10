@@ -29,6 +29,29 @@ type Markdown struct {
 	StatusBy  string   `json:"status_by"`
 	StatusAt  string   `json:"status_at"`
 	Photos    []string `json:"photos"`
+	// The request of «АРМ товароведа»: its kind (a markdown, a return or a write-off), the reason the store gives, the
+	// message of the office with its decision, who checked a markdown approved automatically and when.
+	Kind      string `json:"kind"`
+	Reason    string `json:"reason"`
+	Decision  string `json:"decision"`
+	CheckedBy string `json:"checked_by"`
+	CheckedAt string `json:"checked_at"`
+	// Manual: the office cancelled its approval — it waits for the office, RMS does not approve it automatically.
+	Manual bool `json:"manual"`
+}
+
+// The kinds of the requests of the stores (markdowns keeps all of them).
+const (
+	RequestMarkdown = "markdown"
+	RequestReturn   = "return"
+	RequestWriteOff = "writeoff"
+)
+
+// GoodsRequestDecision approves or rejects a request: the discount of an approved markdown (%), the message to the
+// store (required to reject).
+type GoodsRequestDecision struct {
+	Discount *int   `json:"discount"`
+	Message  string `json:"message"`
 }
 
 // MarkdownInput sends a batch for approval.

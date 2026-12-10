@@ -36,15 +36,15 @@ func TestStorageGroups(t *testing.T) {
 	if err = s.ReplaceStocks(ctx, []models.Stock{{StoreID: uuid.New(), ProductID: active, Stock: "2"}, {StoreID: uuid.New(), ProductID: idle, Stock: "0"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.SetProductsStorageGroup(ctx, []uuid.UUID{active, idle, active}, &id); err != nil {
+	if err = s.SetProductsStorageGroup(ctx, []uuid.UUID{active, idle, active}, &id, false); err != nil {
 		t.Fatal(err)
 	}
 	// An unknown product or group changes nothing.
 	missing := int64(32000)
-	if err = s.SetProductsStorageGroup(ctx, []uuid.UUID{other, uuid.New()}, &id); !errors.Is(err, storage.ErrConflict) {
+	if err = s.SetProductsStorageGroup(ctx, []uuid.UUID{other, uuid.New()}, &id, false); !errors.Is(err, storage.ErrConflict) {
 		t.Fatalf("unknown product: %v", err)
 	}
-	if err = s.SetProductsStorageGroup(ctx, []uuid.UUID{other}, &missing); !errors.Is(err, storage.ErrConflict) {
+	if err = s.SetProductsStorageGroup(ctx, []uuid.UUID{other}, &missing, false); !errors.Is(err, storage.ErrConflict) {
 		t.Fatalf("unknown group: %v", err)
 	}
 	products, err := s.StorageGroupProducts(ctx)
@@ -57,7 +57,7 @@ func TestStorageGroups(t *testing.T) {
 		t.Fatalf("counts: %+v", g)
 	}
 
-	if err = s.SetProductsStorageGroup(ctx, []uuid.UUID{idle}, nil); err != nil {
+	if err = s.SetProductsStorageGroup(ctx, []uuid.UUID{idle}, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.SaveStorageGroup(ctx, id, models.StorageGroupInput{Name: "Сухой ларь", Icon: "bag"}); err != nil {

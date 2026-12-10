@@ -20,9 +20,10 @@ const markdownColumns = `m.id,m.store_id::text,s.code,s.name,m.product_id::text,
  (SELECT (price::numeric(30,2))::text FROM prices WHERE price_type=s.price_type AND product_id=m.product_id AND period<=(CURRENT_TIMESTAMP AT TIME ZONE $1) ORDER BY period DESC,doc_id DESC LIMIT 1),
  m.quantity::float8,to_char(m.produced,'YYYY-MM-DD'),to_char(m.expires,'YYYY-MM-DD'),m.shelf_life,m.comment,m.status,m.discount,
  cu.name,to_char(m.created_at,'YYYY-MM-DD"T"HH24:MI:SS'),COALESCE(su.name,''),to_char(m.status_at,'YYYY-MM-DD"T"HH24:MI:SS'),
- COALESCE((SELECT string_agg(id::text,',' ORDER BY created_at,id) FROM markdown_photos WHERE markdown_id=m.id),'')`
+ COALESCE((SELECT string_agg(id::text,',' ORDER BY created_at,id) FROM markdown_photos WHERE markdown_id=m.id),''),
+ m.kind,m.reason,m.decision,COALESCE(ku.name,''),COALESCE(to_char(m.checked_at,'YYYY-MM-DD"T"HH24:MI:SS'),''),m.manual`
 const markdownFrom = ` FROM markdowns m JOIN stores s ON s.id=m.store_id LEFT JOIN products p ON p.id=m.product_id
- JOIN users cu ON cu.id=m.created_by LEFT JOIN users su ON su.id=m.status_by`
+ JOIN users cu ON cu.id=m.created_by LEFT JOIN users su ON su.id=m.status_by LEFT JOIN users ku ON ku.id=m.checked_by`
 
 func scanMarkdown(row interface{ Scan(...any) error }) (models.Markdown, error) {
 	var v models.Markdown
@@ -30,7 +31,7 @@ func scanMarkdown(row interface{ Scan(...any) error }) (models.Markdown, error) 
 	var discount sql.NullInt64
 	err := row.Scan(&v.ID, &v.StoreID, &v.StoreCode, &v.StoreName, &v.ProductID, &v.Code, &v.Name, &v.Barcode, &v.IsWeight, &v.Price,
 		&v.Quantity, &v.Produced, &v.Expires, &v.ShelfLife, &v.Comment, &v.Status, &discount,
-		&v.CreatedBy, &v.CreatedAt, &v.StatusBy, &v.StatusAt, &photos)
+		&v.CreatedBy, &v.CreatedAt, &v.StatusBy, &v.StatusAt, &photos, &v.Kind, &v.Reason, &v.Decision, &v.CheckedBy, &v.CheckedAt, &v.Manual)
 	if discount.Valid {
 		d := int(discount.Int64)
 		v.Discount = &d
@@ -42,10 +43,10 @@ func scanMarkdown(row interface{ Scan(...any) error }) (models.Markdown, error) 
 	return v, err
 }
 
-// Markdowns lists the positions of a store: pending and approved ones and those finished today, the most urgent
-// first.
+// Markdowns lists the markdowns of a store: pending and approved ones and those finished or rejected today, the most
+// urgent first (the returns and the write-offs are not among them).
 func (s *Storage) Markdowns(ctx context.Context, store string, tz string) ([]models.Markdown, error) {
-	where, args := " WHERE m.store_id=$2::uuid AND (m.status IN ('pending','approved') OR m.status_at::date="+markdownToday("$1")+")", []any{tz, store}
+	where, args := " WHERE m.store_id=$2::uuid AND m.kind='markdown' AND (m.status IN ('pending','approved') OR m.status_at::date="+markdownToday("$1")+")", []any{tz, store}
 	rows, err := s.db.QueryContext(ctx, "SELECT "+markdownColumns+markdownFrom+where+" ORDER BY m.expires,m.id", args...)
 	if err != nil {
 		return nil, err
@@ -139,12 +140,12 @@ func (s *Storage) FinishMarkdown(ctx context.Context, id int64, user int64, tz s
 	return s.changeMarkdown(ctx, id, []string{"pending", "approved"}, "", nil, "done", user, tz)
 }
 
-// ApproveDueMarkdowns approves the positions pending for at least after with the discount; the change is made by
-// nobody (status_by is empty). It returns how many positions were approved.
+// ApproveDueMarkdowns approves the markdowns pending for at least after with the discount (the returns and the
+// write-offs wait for the office, so do the markdowns whose approval the office cancelled); the change is made by nobody (status_by is empty). It returns how many were approved.
 func (s *Storage) ApproveDueMarkdowns(ctx context.Context, after time.Duration, discount int, tz string) (int64, error) {
 	now := markdownNow("$1")
 	res, err := s.db.ExecContext(ctx, `WITH due AS (UPDATE markdowns SET status='approved',discount=$2,status_by=NULL,status_at=`+now+`
- WHERE status='pending' AND status_at <= `+now+` - make_interval(secs => $3) RETURNING id)
+ WHERE status='pending' AND kind='markdown' AND NOT manual AND status_at <= `+now+` - make_interval(secs => $3) RETURNING id)
  INSERT INTO markdown_history(markdown_id,status,user_id,at) SELECT id,'approved',NULL,`+now+` FROM due`, tz, discount, after.Seconds())
 	if err != nil {
 		return 0, personnelError(err)
@@ -181,4 +182,60 @@ func (s *Storage) MarkdownPhoto(ctx context.Context, id string) (models.Markdown
 	var v models.MarkdownPhoto
 	err := s.db.QueryRowContext(ctx, "SELECT id::text,markdown_id,s3_key,content_type,size FROM markdown_photos WHERE id=$1::uuid", id).Scan(&v.ID, &v.MarkdownID, &v.Key, &v.ContentType, &v.Size)
 	return v, personnelError(err)
+}
+
+// GoodsRequests lists the requests of the stores for «АРМ товароведа»: the pending and approved ones and those changed
+// in the last days, the newest first.
+func (s *Storage) GoodsRequests(ctx context.Context, days int, tz string) ([]models.Markdown, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+markdownColumns+markdownFrom+` WHERE m.status IN ('pending','approved')
+ OR m.status_at >= `+markdownNow("$1")+` - make_interval(days => $2) ORDER BY m.created_at DESC,m.id DESC`, tz, days)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []models.Markdown{}
+	for rows.Next() {
+		v, err := scanMarkdown(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// DecideGoodsRequest approves (with the discount of a markdown) or rejects a pending request with the message to the
+// store; a request in another status is a conflict.
+func (s *Storage) DecideGoodsRequest(ctx context.Context, id int64, approve bool, discount *int, message string, user int64, tz string) error {
+	status := "rejected"
+	if approve {
+		status = "approved"
+	}
+	return s.changeMarkdown(ctx, id, []string{"pending"}, ",discount=$5,decision=$6", []any{discount, message}, status, user, tz)
+}
+
+// RevokeGoodsRequest cancels the approval of a request (automatic or not): it is pending again without the discount,
+// the message and the check, and waits for the office (no automatic approval). A request not approved is a conflict.
+func (s *Storage) RevokeGoodsRequest(ctx context.Context, id, user int64, tz string) error {
+	return s.changeMarkdown(ctx, id, []string{"approved"}, ",discount=NULL,decision='',checked_by=NULL,checked_at=NULL,manual=true", nil, "pending", user, tz)
+}
+
+// CheckGoodsRequest marks a markdown approved automatically as checked by the office; another one is a conflict.
+func (s *Storage) CheckGoodsRequest(ctx context.Context, id, user int64, tz string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE markdowns SET checked_by=$2,checked_at=`+markdownNow("$3")+`
+ WHERE id=$1 AND status='approved' AND status_by IS NULL AND checked_at IS NULL`, id, user, tz)
+	if err != nil {
+		return personnelError(err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 1 {
+		return err
+	}
+	var exists bool
+	if err = s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM markdowns WHERE id=$1)", id).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return storage.ErrNotFound
+	}
+	return storage.ErrConflict
 }

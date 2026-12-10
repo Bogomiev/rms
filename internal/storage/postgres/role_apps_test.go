@@ -9,23 +9,23 @@ import (
 )
 
 // A role opens the applications given to it: the user of a position with the role gets them at login and passes the
-// checks; the migration gives «Стопперы» to the manager role, as it was before.
+// checks; the migrations give «Стопперы» to the manager role, as it was before, and make it marketing «Маркетинг».
 func TestRoleApps(t *testing.T) {
 	s := authTestStorage(t)
 	ctx := context.Background()
 
-	var manager models.Role
+	var marketing models.Role
 	roles, err := s.Roles(ctx, models.UserPage{Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range roles {
-		if r.Name == "manager" {
-			manager = r
+		if r.Name == "marketing" {
+			marketing = r
 		}
 	}
-	if manager.ID == 0 || !slices.Equal(manager.Apps, []string{"stoppers"}) || manager.Title != "Менеджер" {
-		t.Fatalf("manager role: %+v", manager)
+	if marketing.ID == 0 || !slices.Equal(marketing.Apps, []string{"stoppers"}) || marketing.Title != "Маркетинг" {
+		t.Fatalf("marketing role: %+v", marketing)
 	}
 
 	apps := []string{models.AppTerritory, models.AppEquipment}

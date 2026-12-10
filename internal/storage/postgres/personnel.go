@@ -120,7 +120,7 @@ func (s *Storage) DeleteRole(ctx context.Context, id int64) error {
 	return affected(s.db.ExecContext(ctx, "DELETE FROM roles WHERE id=$1", id))
 }
 func (s *Storage) Positions(ctx context.Context, page models.UserPage) ([]models.Position, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT p.id,p.name,p.seller_selection_available,p.store_selection_available,p.store_selection_required,COALESCE(json_agg(json_build_object('id',r.id,'name',r.name) ORDER BY r.id) FILTER(WHERE r.id IS NOT NULL),'[]') FROM positions p LEFT JOIN position_roles pr ON pr.position_id=p.id LEFT JOIN roles r ON r.id=pr.role_id GROUP BY p.id ORDER BY p.id LIMIT $1 OFFSET $2`, page.Limit, page.Offset)
+	rows, err := s.db.QueryContext(ctx, `SELECT p.id,p.name,p.title,p.seller_selection_available,p.store_selection_available,p.store_selection_required,COALESCE(json_agg(json_build_object('id',r.id,'name',r.name) ORDER BY r.id) FILTER(WHERE r.id IS NOT NULL),'[]') FROM positions p LEFT JOIN position_roles pr ON pr.position_id=p.id LEFT JOIN roles r ON r.id=pr.role_id GROUP BY p.id ORDER BY p.id LIMIT $1 OFFSET $2`, page.Limit, page.Offset)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +129,7 @@ func (s *Storage) Positions(ctx context.Context, page models.UserPage) ([]models
 	for rows.Next() {
 		var v models.Position
 		var data []byte
-		if err = rows.Scan(&v.ID, &v.Name, &v.SellerSelectionAvailable, &v.StoreSelectionAvailable, &v.StoreSelectionRequired, &data); err != nil {
+		if err = rows.Scan(&v.ID, &v.Name, &v.Title, &v.SellerSelectionAvailable, &v.StoreSelectionAvailable, &v.StoreSelectionRequired, &data); err != nil {
 			return nil, err
 		}
 		if err = json.Unmarshal(data, &v.Roles); err != nil {
@@ -141,7 +141,7 @@ func (s *Storage) Positions(ctx context.Context, page models.UserPage) ([]models
 }
 func (s *Storage) Position(ctx context.Context, id int64) (models.Position, error) {
 	var v models.Position
-	err := s.db.QueryRowContext(ctx, "SELECT id,name,seller_selection_available,store_selection_available,store_selection_required FROM positions WHERE id=$1", id).Scan(&v.ID, &v.Name, &v.SellerSelectionAvailable, &v.StoreSelectionAvailable, &v.StoreSelectionRequired)
+	err := s.db.QueryRowContext(ctx, "SELECT id,name,title,seller_selection_available,store_selection_available,store_selection_required FROM positions WHERE id=$1", id).Scan(&v.ID, &v.Name, &v.Title, &v.SellerSelectionAvailable, &v.StoreSelectionAvailable, &v.StoreSelectionRequired)
 	if err != nil {
 		return v, personnelError(err)
 	}
@@ -171,9 +171,9 @@ func (s *Storage) writePosition(ctx context.Context, id int64, in models.Positio
 	}
 	defer tx.Rollback()
 	if id == 0 {
-		err = tx.QueryRowContext(ctx, "INSERT INTO positions(name,store_selection_available,store_selection_required,seller_selection_available) VALUES($1,$2,$3,$4) RETURNING id", in.Name, in.StoreSelectionAvailable, in.StoreSelectionRequired, in.SellerSelectionAvailable).Scan(&id)
+		err = tx.QueryRowContext(ctx, "INSERT INTO positions(name,store_selection_available,store_selection_required,seller_selection_available,title) VALUES($1,$2,$3,$4,$5) RETURNING id", in.Name, in.StoreSelectionAvailable, in.StoreSelectionRequired, in.SellerSelectionAvailable, in.Title).Scan(&id)
 	} else {
-		err = affected(tx.ExecContext(ctx, "UPDATE positions SET name=$2,store_selection_available=$3,store_selection_required=$4,seller_selection_available=$5 WHERE id=$1", id, in.Name, in.StoreSelectionAvailable, in.StoreSelectionRequired, in.SellerSelectionAvailable))
+		err = affected(tx.ExecContext(ctx, "UPDATE positions SET name=$2,store_selection_available=$3,store_selection_required=$4,seller_selection_available=$5,title=$6 WHERE id=$1", id, in.Name, in.StoreSelectionAvailable, in.StoreSelectionRequired, in.SellerSelectionAvailable, in.Title))
 	}
 	if err != nil {
 		return 0, personnelError(err)
@@ -209,7 +209,7 @@ func (s *Storage) DeletePosition(ctx context.Context, id int64) error {
 }
 func (s *Storage) UserByID(ctx context.Context, id int64) (models.UserDetails, error) {
 	var v models.UserDetails
-	err := s.db.QueryRowContext(ctx, "SELECT u.id,u.name,u.user_token,u.is_admin,u.position,p.name,COALESCE(p.seller_selection_available,FALSE),COALESCE(p.store_selection_available,FALSE),COALESCE(p.store_selection_required,FALSE),u.login_blocked_until FROM users u LEFT JOIN positions p ON p.id=u.position WHERE u.id=$1", id).Scan(&v.ID, &v.Name, &v.UserToken, &v.IsAdmin, &v.Position, &v.PositionName, &v.SellerSelectionAvailable, &v.StoreSelectionAvailable, &v.StoreSelectionRequired, &v.LoginBlockedUntil)
+	err := s.db.QueryRowContext(ctx, "SELECT u.id,u.name,u.user_token,u.is_admin,u.position,COALESCE(NULLIF(p.title,''),p.name),COALESCE(p.seller_selection_available,FALSE),COALESCE(p.store_selection_available,FALSE),COALESCE(p.store_selection_required,FALSE),u.login_blocked_until FROM users u LEFT JOIN positions p ON p.id=u.position WHERE u.id=$1", id).Scan(&v.ID, &v.Name, &v.UserToken, &v.IsAdmin, &v.Position, &v.PositionName, &v.SellerSelectionAvailable, &v.StoreSelectionAvailable, &v.StoreSelectionRequired, &v.LoginBlockedUntil)
 	if err != nil {
 		return v, personnelError(err)
 	}

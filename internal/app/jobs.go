@@ -16,7 +16,7 @@ type storeSyncer interface {
 	SyncStocks(context.Context) error
 }
 
-func newScheduler(ctx context.Context, log *slog.Logger, cfg scheduler.Config, db sessionCleaner, oneC storeSyncer, prices *price.Service, goodsJob, queueJob, returnStatusJob, salesJob, markdownJob scheduler.Job) (*scheduler.Scheduler, error) {
+func newScheduler(ctx context.Context, log *slog.Logger, cfg scheduler.Config, db sessionCleaner, oneC storeSyncer, prices *price.Service, goodsJob, queueJob, returnStatusJob, salesJob, markdownJob, receiptsJob scheduler.Job) (*scheduler.Scheduler, error) {
 	registry := map[string]scheduler.Job{
 		"session_cleanup":   sessionCleanupJob(log, db),
 		"store_sync":        oneC.SyncStores,
@@ -40,6 +40,12 @@ func newScheduler(ctx context.Context, log *slog.Logger, cfg scheduler.Config, d
 		jobs["sales_sync"] = scheduler.JobConfig{Enabled: true, Schedule: "*/30 * * * *", Timeout: 5 * time.Minute}
 	}
 	registry["markdown_approve"] = markdownJob
+	// The receipts of goods of the stores (the task «Приёмка» of «АРМ ТУ»): every 10 minutes in the working hours, the
+	// stores one by one (see onec.SyncGoodsReceipts).
+	registry["goods_receipts_sync"] = receiptsJob
+	if _, exists := jobs["goods_receipts_sync"]; !exists {
+		jobs["goods_receipts_sync"] = scheduler.JobConfig{Enabled: true, Schedule: "*/10 7-22 * * *", Timeout: 9 * time.Minute}
+	}
 	if _, exists := jobs["message_queue"]; !exists {
 		jobs["message_queue"] = scheduler.JobConfig{Enabled: true, Schedule: "@every 5s", Timeout: 2 * time.Minute}
 	}
