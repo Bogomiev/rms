@@ -48,6 +48,7 @@ type Dependencies struct {
 	Units       hdlr.StoreEquipmentService
 	Markdowns   hdlr.MarkdownService
 	Requests    hdlr.GoodsRequestService
+	Pricing     hdlr.PricingService
 	SalesPlans  hdlr.SalesPlanService
 	Territory   hdlr.TerritoryService
 	StoreDir    hdlr.StoreDirectoryService
@@ -79,6 +80,7 @@ func New(cfg Config, deps Dependencies) *App {
 	handler.ConfigureStoreEquipment(deps.Units)
 	handler.ConfigureMarkdowns(deps.Markdowns)
 	handler.ConfigureGoodsRequests(deps.Requests)
+	handler.ConfigurePricing(deps.Pricing)
 	handler.ConfigureSalesPlans(deps.SalesPlans)
 	handler.ConfigureTerritory(deps.Territory)
 	handler.ConfigureStoreDirectory(deps.StoreDir)
@@ -223,6 +225,16 @@ func New(cfg Config, deps Dependencies) *App {
 		r.Put("/{id}/reject", handler.RejectGoodsRequest)
 		r.Put("/{id}/check", handler.CheckGoodsRequest)
 		r.Put("/{id}/revoke", handler.RevokeGoodsRequest)
+	})
+	// «АРМ ценообразователя»: the prices of 1C by the pricing models and the stores — for the roles given the
+	// application and the admins.
+	router.Route("/pricing", func(r chi.Router) {
+		r.Use(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.AppAccess(models.AppPricing))
+		r.Get("/models", handler.PriceModels)
+		r.Put("/models/{price_type}", handler.SavePriceModel)
+		r.Get("/stores", handler.PricingStores)
+		r.Get("/prices", handler.PricingPrices)
+		r.Get("/prices/{product}/history", handler.PriceHistory)
 	})
 	router.Route("/markdowns", func(r chi.Router) {
 		r.Use(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth))
