@@ -45,8 +45,15 @@ type ModelPrice struct {
 	PromoEnd  string   `json:"promo_end"`
 }
 
-// PricedProduct is a product with its prices by model (the key — the price type of the model) and its place in the own
-// product hierarchy (empty — not in it).
+// PromoPrice is the promotional price of a product now by a promotional price type till End (empty — not set).
+type PromoPrice struct {
+	Price float64 `json:"price"`
+	End   string  `json:"end"`
+}
+
+// PricedProduct is a product with its prices by model (the key — the price type of the model), its promotional prices
+// by the promotional price types of the open stores (a store with its own one differs from its model; the key — the
+// promotional price type) and its place in the own product hierarchy (empty — not in it).
 type PricedProduct struct {
 	ID       string                `json:"id"`
 	Code     string                `json:"code"`
@@ -58,6 +65,7 @@ type PricedProduct struct {
 	Group    string                `json:"grp"`
 	Subgroup string                `json:"subgroup"`
 	Prices   map[string]ModelPrice `json:"prices"`
+	Promos   map[string]PromoPrice `json:"promos"`
 }
 
 // PriceRecord is a record of a price of 1C: of the regular (Promo false) or the promotional price type of a model.
