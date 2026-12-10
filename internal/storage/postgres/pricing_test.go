@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"rms/internal/domain/models"
 	"rms/internal/storage"
 )
 
@@ -16,8 +17,8 @@ import (
 func TestPricing(t *testing.T) {
 	s := authTestStorage(t)
 	ctx := context.Background()
-	a, pa, b := uuid.New(), uuid.New(), uuid.New()
-	s1, s2, s3, s4, s5 := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	a, pa, b, pc := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	s1, s2, s3, s4, s5, s6 := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	p1, p2 := uuid.New(), uuid.New()
 	exec := func(q string, args ...any) {
 		t.Helper()
@@ -27,7 +28,7 @@ func TestPricing(t *testing.T) {
 	}
 	exec(`INSERT INTO stores(id,code,name,address,status,price_type,price_type_promo) VALUES
  ($1,'1','01_Первый','ул. 1','on',$6,$7),($2,'2','02_Второй','','on',$6,$7),($3,'3','03_Сочи','','on',$8,'`+nilUUID+`'),
- ($4,'4','04_Архив','','arch',$6,$7),($5,'5','ЯЯЯ_5','','on',$8,'`+nilUUID+`')`, s1, s2, s3, s4, s5, a, pa, b)
+ ($4,'4','04_Архив','','arch',$6,$7),($5,'5','ЯЯЯ_5','','on',$8,'`+nilUUID+`'),($9,'6','06_Свой промо','','on',$6,$10)`, s1, s2, s3, s4, s5, a, pa, b, s6, pc)
 	exec(`INSERT INTO products(id,parent_id,code,name,marking_type) VALUES ($1,$3,'00-1','Икра','БезОсобенностейУчета'),($2,$3,'00-2','Краб','БезОсобенностейУчета')`, p1, p2, uuid.Nil)
 	exec(`INSERT INTO product_categories(code,category,grp,subgroup,file) VALUES ('00-1','Икра','Икра красная','Горбуша','t.xlsx')`)
 	now := time.Now().UTC()
@@ -44,9 +45,11 @@ func TestPricing(t *testing.T) {
 	price(pa, p1, 3, 0)
 	price(b, p1, -5, 200)
 	price(a, p2, -1, 0)
+	price(pc, p1, -1, 80)
+	price(pc, p2, -1, 50)
 
 	list, err := s.PriceModels(ctx)
-	if err != nil || len(list) != 2 || list[0].PriceType != a.String() || list[0].Stores != 2 || list[0].PromoType != pa.String() ||
+	if err != nil || len(list) != 2 || list[0].PriceType != a.String() || list[0].Stores != 3 || list[0].PromoType != pa.String() ||
 		list[1].PriceType != b.String() || list[1].Stores != 1 || list[1].PromoType != "" || list[0].Name != "" {
 		t.Fatalf("models: %+v %v", list, err)
 	}
@@ -67,7 +70,7 @@ func TestPricing(t *testing.T) {
 	}
 
 	stores, err := s.PricingStores(ctx)
-	if err != nil || len(stores) != 5 || stores[0].Name != "01_Первый" || stores[0].PriceType != a.String() || stores[0].PromoType != pa.String() ||
+	if err != nil || len(stores) != 6 || stores[0].Name != "01_Первый" || stores[0].PriceType != a.String() || stores[0].PromoType != pa.String() ||
 		stores[2].PromoType != "" || !stores[4].Closed || stores[3].Status != "arch" {
 		t.Fatalf("stores: %+v %v", stores, err)
 	}
@@ -80,6 +83,12 @@ func TestPricing(t *testing.T) {
 	pm, pb := products[0].Prices[a.String()], products[0].Prices[b.String()]
 	if *pm.Price != 120 || *pm.Prev != 100 || pm.ChangedAt != day(-10) || *pm.Next != 130 || pm.NextAt != day(5) || *pm.Promo != 90 || pm.PromoEnd != day(3) {
 		t.Fatalf("price of the model: %+v", pm)
+	}
+	// The promotional prices by the promotional price types of the open stores: the one of the model and the own one of
+	// a store; a product without a regular price is left out.
+	if len(products[0].Promos) != 2 || products[0].Promos[pa.String()] != (models.PromoPrice{Price: 90, End: day(3)}) ||
+		products[0].Promos[pc.String()] != (models.PromoPrice{Price: 80}) {
+		t.Fatalf("promotions of the stores: %+v", products[0].Promos)
 	}
 	if *pb.Price != 200 || pb.Prev != nil || pb.ChangedAt != day(-5) || pb.Next != nil || pb.Promo != nil {
 		t.Fatalf("price without a promotion: %+v", pb)

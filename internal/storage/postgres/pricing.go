@@ -100,7 +100,8 @@ func modelTypes(list []models.PriceModel) (regular, promo []string) {
 
 // PricedProducts lists the products with a regular price in some model now (the time of the stores tz), by name: the
 // price since it changed, the one before, the next one 1C set and the promotional one of the model with its end (the
-// next zero record of the promotional price type).
+// next zero record of the promotional price type); the promotional prices by every promotional price type of the open
+// stores (a store column of the prices shows the one of its store).
 func (s *Storage) PricedProducts(ctx context.Context, list []models.PriceModel, tz string) ([]models.PricedProduct, error) {
 	out := []models.PricedProduct{}
 	if len(list) == 0 {
@@ -146,13 +147,46 @@ func (s *Storage) PricedProducts(ctx context.Context, list []models.PriceModel, 
 		}
 		i, ok := index[v.ID]
 		if !ok {
-			i, v.Prices = len(out), map[string]models.ModelPrice{}
+			i, v.Prices, v.Promos = len(out), map[string]models.ModelPrice{}, map[string]models.PromoPrice{}
 			index[v.ID] = i
 			out = append(out, v)
 		}
 		out[i].Prices[pt] = p
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, s.storePromos(ctx, out, index, tz)
+}
+
+// storePromos adds to the products their promotional prices now by the promotional price types of the open stores.
+func (s *Storage) storePromos(ctx context.Context, out []models.PricedProduct, index map[string]int, tz string) error {
+	if len(out) == 0 {
+		return nil
+	}
+	rows, err := s.db.QueryContext(ctx, `WITH now AS (SELECT CURRENT_TIMESTAMP AT TIME ZONE $1 t),
+ t AS (SELECT DISTINCT s.price_type_promo pt FROM stores s WHERE NOT `+closedStore("s")+` AND s.status<>'arch' AND s.price_type_promo<>'`+nilUUID+`'),
+ pro AS (SELECT DISTINCT ON (p.price_type,p.product_id) p.price_type,p.product_id,p.price,p.period FROM prices p,now
+  WHERE p.price_type IN (SELECT pt FROM t) AND p.period<=now.t ORDER BY p.price_type,p.product_id,p.period DESC,p.doc_id DESC)
+ SELECT pro.product_id::text,pro.price_type::text,pro.price::float8,COALESCE(to_char(pend.period,'YYYY-MM-DD'),'') FROM pro
+ LEFT JOIN LATERAL (SELECT x.period FROM prices x WHERE x.price_type=pro.price_type AND x.product_id=pro.product_id AND x.price=0 AND x.period>pro.period
+  ORDER BY x.period LIMIT 1) pend ON true
+ WHERE pro.price>0`, tz)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var product, pt string
+		var v models.PromoPrice
+		if err := rows.Scan(&product, &pt, &v.Price, &v.End); err != nil {
+			return err
+		}
+		if i, ok := index[product]; ok {
+			out[i].Promos[pt] = v
+		}
+	}
+	return rows.Err()
 }
 
 // PriceHistory lists the latest records (limit of each price type) of the regular and the promotional prices of a
