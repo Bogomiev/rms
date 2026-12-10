@@ -43,6 +43,7 @@ type Handler struct {
 	storeEquipment    StoreEquipmentService
 	markdowns         MarkdownService
 	goodsRequests     GoodsRequestService
+	pricing           PricingService
 	salesPlans        SalesPlanService
 	territory         TerritoryService
 	storeDirectory    StoreDirectoryService

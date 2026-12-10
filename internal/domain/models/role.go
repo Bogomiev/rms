@@ -30,9 +30,11 @@ const (
 	AppSalesPlans = "sales-plans"
 	// AppMerchandiser is «АРМ товароведа»: the requests of the stores for approval (markdowns, returns, write-offs).
 	AppMerchandiser = "merchandiser"
+	// AppPricing is «АРМ ценообразователя»: the prices of 1C by the pricing models and the stores.
+	AppPricing = "pricing"
 )
 
-var RoleApps = []string{AppStore, AppStoppers, AppTerritory, AppEquipment, AppSalesPlans, AppMerchandiser}
+var RoleApps = []string{AppStore, AppStoppers, AppTerritory, AppEquipment, AppSalesPlans, AppMerchandiser, AppPricing}
 
 // Position is a position of the users: Name — its code (RMS knows the admin position by it), Title — for people.
 type Position struct {
