@@ -44,6 +44,9 @@ type StoreMonitorStore struct {
 	Pace         *float64             `json:"pace"`
 	Tasks        []StoreMonitorTask   `json:"tasks"`
 	Sellers      []StoreMonitorSeller `json:"sellers"`
+	// Report: the retail sales report (ОРП) of yesterday is in — for a store that sold yesterday, in the views of today
+	// and yesterday (nil — it did not sell, or the month).
+	Report *bool `json:"report,omitempty"`
 }
 
 // The store of the monitoring also has (the stores directory): Status — on or opening, Region and TU — the names of

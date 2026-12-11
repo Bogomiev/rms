@@ -139,8 +139,18 @@ func TestFileQueriesPreserveFilteringAndOrder(t *testing.T) {
 	}
 	duplicate := inputs[1]
 	duplicate.ID = uuid.NewString()
-	if _, err := service.Write(ctx, duplicate, false); !errors.Is(err, files.ErrConflict) {
-		t.Fatal("deleted name reused", err)
+	// A deleted record does not keep its name: the new one takes it, the deleted one goes for good.
+	if _, err := service.Write(ctx, duplicate, false); err != nil {
+		t.Fatal("deleted name not freed", err)
+	}
+	if _, err := service.Get(ctx, inputs[1].ID, ""); !errors.Is(err, files.ErrNotFound) {
+		t.Fatal("deleted record remains", err)
+	}
+	if err := service.Delete(ctx, dir.ID, false); !errors.Is(err, files.ErrConflict) {
+		t.Fatal("directory with active records removed", err)
+	}
+	if err := service.Delete(ctx, duplicate.ID); err != nil {
+		t.Fatal(err)
 	}
 	if err := service.Delete(ctx, inputs[0].ID, false); err != nil {
 		t.Fatal(err)
@@ -148,7 +158,11 @@ func TestFileQueriesPreserveFilteringAndOrder(t *testing.T) {
 	if err := service.Delete(ctx, inputs[2].ID, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.Delete(ctx, dir.ID, false); !errors.Is(err, files.ErrConflict) {
-		t.Fatal("deleted child did not block removal", err)
+	// Only a deleted record is left in the directory: it goes for good with the directory.
+	if err := service.Delete(ctx, dir.ID, false); err != nil {
+		t.Fatal("deleted child blocked removal", err)
+	}
+	if _, err := service.Get(ctx, duplicate.ID, ""); !errors.Is(err, files.ErrNotFound) {
+		t.Fatal("deleted child remains", err)
 	}
 }

@@ -148,3 +148,51 @@ func TestStoreMonitor(t *testing.T) {
 		t.Fatalf("favourites: %v %v", fav, err)
 	}
 }
+
+// The monitoring tells whether the retail sales report (ОРП) of yesterday is in for every store that sold yesterday —
+// in the views of today and yesterday, not of the month.
+func TestStoreMonitorReport(t *testing.T) {
+	s := authTestStorage(t)
+	ctx := context.Background()
+	const done, missing, quiet = "00000000-0000-0000-0000-0000000000b1", "00000000-0000-0000-0000-0000000000b2", "00000000-0000-0000-0000-0000000000b3"
+	if _, err := s.db.Exec(`INSERT INTO stores(id,code,name,address) VALUES($1,'10055','55_С отчётом',''),($2,'10056','56_Без отчёта',''),($3,'10057','57_Без продаж','')`, done, missing, quiet); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	yesterday := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -1)
+	if _, err := s.db.Exec(`INSERT INTO receipts(id,store_id,date,number_items,amount) VALUES(gen_random_uuid(),$1,$3::timestamp,1,100),(gen_random_uuid(),$2,$3::timestamp,1,100)`,
+		done, missing, yesterday.Add(12*time.Hour).Format(time.DateTime)); err != nil {
+		t.Fatal(err)
+	}
+	// The report of the shift of yesterday closed after midnight; one of the store without sales for the day before.
+	if _, err := s.db.Exec(`INSERT INTO retail_sales_reports(store_id,number,date,shift_date,amount) VALUES($1,'1',$2::timestamp,$3::date,100),($4,'2',$2::timestamp,$5::date,100)`,
+		done, yesterday.Add(25*time.Hour).Format(time.DateTime), yesterday.Format(time.DateOnly), missing, yesterday.AddDate(0, 0, -1).Format(time.DateOnly)); err != nil {
+		t.Fatal(err)
+	}
+	for _, period := range []string{"today", "yesterday", "month"} {
+		m, err := s.StoreMonitor(ctx, "UTC", period)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, v := range m.Stores {
+			switch {
+			case v.Report == nil:
+				got[v.StoreID] = "none"
+			case *v.Report:
+				got[v.StoreID] = "in"
+			default:
+				got[v.StoreID] = "missing"
+			}
+		}
+		want := map[string]string{done: "in", missing: "missing", quiet: "none"}
+		if period == "month" {
+			want = map[string]string{done: "none", missing: "none", quiet: "none"}
+		}
+		for id, w := range want {
+			if got[id] != w {
+				t.Fatalf("%s: %s is %q, want %q", period, id, got[id], w)
+			}
+		}
+	}
+}
