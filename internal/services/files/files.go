@@ -154,7 +154,13 @@ func (s *Service) Write(ctx context.Context, in Input, update bool) (out models.
 			return e
 		}
 		if e == nil && sibling.ID != in.ID {
-			return ErrConflict
+			if sibling.DeletedAt == nil {
+				return ErrConflict
+			}
+			// A record deleted (marked) before does not keep its name: it goes for good, with its object in S3.
+			if e = s.purge(ctx, db, sibling); e != nil {
+				return e
+			}
 		}
 		if !in.IsFile && in.Content != nil {
 			return ErrInvalid
@@ -198,7 +204,8 @@ func (s *Service) Write(ctx context.Context, in Input, update bool) (out models.
 	return
 }
 
-// Delete defaults to a soft delete when marked is omitted.
+// Delete defaults to a soft delete when marked is omitted. A permanent delete removes the object from S3 and the
+// record; a directory must have no active records, those deleted (marked) in it go for good too.
 func (s *Service) Delete(ctx context.Context, id string, marked ...bool) error {
 	parsed, e := uuid.Parse(id)
 	if e != nil {
@@ -211,6 +218,9 @@ func (s *Service) Delete(ctx context.Context, id string, marked ...bool) error {
 		if e != nil {
 			return e
 		}
+		if !soft {
+			return s.purge(ctx, db, f)
+		}
 		hasChildren, e := db.HasChildren(ctx, id)
 		if e != nil {
 			return e
@@ -218,20 +228,38 @@ func (s *Service) Delete(ctx context.Context, id string, marked ...bool) error {
 		if hasChildren {
 			return ErrConflict
 		}
-		if soft {
-			now := time.Now().UTC()
-			f.DeletedAt = &now
-			f.UpdatedAt = now
-			return db.Save(ctx, f)
+		now := time.Now().UTC()
+		f.DeletedAt = &now
+		f.UpdatedAt = now
+		return db.Save(ctx, f)
+	})
+}
+
+// purge removes a record for good: the records deleted (marked) in a directory first, then its object in S3 and the
+// record. An active record in a directory is a conflict, checked before anything is removed (a record is marked
+// deleted only without children, and nothing is added to a deleted directory, so the deleted ones hold no active).
+func (s *Service) purge(ctx context.Context, db Store, f models.File) error {
+	children, e := db.List(ctx, &f.ID, true)
+	if e != nil {
+		return e
+	}
+	for _, c := range children {
+		if c.DeletedAt == nil {
+			return ErrConflict
 		}
-		if s.objects == nil {
-			return ErrUnavailable
-		}
-		if e = s.objects.Delete(ctx, f.S3Key); e != nil {
+	}
+	if s.objects == nil {
+		return ErrUnavailable
+	}
+	for _, c := range children {
+		if e = s.purge(ctx, db, c); e != nil {
 			return e
 		}
-		return db.Delete(ctx, id)
-	})
+	}
+	if e = s.objects.Delete(ctx, f.S3Key); e != nil {
+		return e
+	}
+	return db.Delete(ctx, f.ID)
 }
 
 // Content reads an active file through authenticated RMS, without exposing S3 credentials.

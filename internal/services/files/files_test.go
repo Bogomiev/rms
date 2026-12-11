@@ -251,3 +251,48 @@ func (m *memory) HasChildren(ctx context.Context, id string) (bool, error) {
 	rows, _ := m.List(ctx, &id, true)
 	return len(rows) > 0, nil
 }
+
+// A file deleted (marked) keeps neither its name nor its object: a new file of the same name takes its place and the
+// old object leaves S3; a directory with only deleted records in it is deleted for good with them.
+func TestDeletedRecordsFreeNames(t *testing.T) {
+	s, db, o := fixture()
+	ctx := context.Background()
+	dir := Input{ID: uuid.NewString(), Name: "docs"}
+	if _, e := s.Write(ctx, dir, false); e != nil {
+		t.Fatal(e)
+	}
+	old := Input{ID: uuid.NewString(), Name: "a.pdf", ParentID: &dir.ID, IsFile: true, Content: []byte("old")}
+	f, e := s.Write(ctx, old, false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s.Delete(ctx, old.ID); e != nil {
+		t.Fatal(e)
+	}
+	again := Input{ID: uuid.NewString(), Name: "a.pdf", ParentID: &dir.ID, IsFile: true, Content: []byte("new")}
+	if _, e = s.Write(ctx, again, false); e != nil {
+		t.Fatal("the name of a deleted file is still taken", e)
+	}
+	if _, e = s.Get(ctx, old.ID, ""); !errors.Is(e, ErrNotFound) {
+		t.Fatal("the deleted record remains", e)
+	}
+	if _, ok := o.data[f.S3Key]; ok {
+		t.Fatal("the object of the deleted file remains in S3")
+	}
+	active := Input{ID: uuid.NewString(), Name: "a.pdf", ParentID: &dir.ID, IsFile: true, Content: []byte("x")}
+	if _, e = s.Write(ctx, active, false); !errors.Is(e, ErrConflict) {
+		t.Fatal("the name of an active file taken", e)
+	}
+	if e = s.Delete(ctx, dir.ID, false); !errors.Is(e, ErrConflict) {
+		t.Fatal("a directory with an active file deleted", e)
+	}
+	if e = s.Delete(ctx, again.ID); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.Delete(ctx, dir.ID, false); e != nil {
+		t.Fatal("a directory with only deleted records kept", e)
+	}
+	if len(db.rows) != 0 || len(o.data) != 0 {
+		t.Fatalf("left: %+v %v", db.rows, o.data)
+	}
+}

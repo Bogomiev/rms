@@ -104,6 +104,27 @@ func (s *Storage) StoreMonitor(ctx context.Context, tz, period string) (models.S
 		return out, err
 	}
 
+	// ОРП: the retail sales report of yesterday (the day before today) of the stores that sold yesterday — as the sales
+	// of the store take it (by the date of its shift).
+	if !month {
+		prev := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -1).Format(time.DateOnly)
+		err = each(`SELECT r.store_id::text,EXISTS(SELECT 1 FROM retail_sales_reports o WHERE o.store_id=r.store_id AND COALESCE(o.shift_date,o.date::date)=$1::date)
+ FROM receipts r WHERE r.date>=$1::date AND r.date<$1::date+1 AND r.store_id IS NOT NULL GROUP BY r.store_id`, []any{prev}, func(r *sql.Rows) error {
+			var id string
+			var report bool
+			if err := r.Scan(&id, &report); err != nil {
+				return err
+			}
+			if v := store(id); v != nil {
+				v.Report = &report
+			}
+			return nil
+		})
+		if err != nil {
+			return out, err
+		}
+	}
+
 	// The special days of the stores from the day shown on (the card of a store).
 	err = each(`SELECT store_id::text,to_char(day,'YYYY-MM-DD'),is_open,COALESCE(to_char(opens,'HH24:MI'),''),COALESCE(to_char(closes,'HH24:MI'),''),reason
  FROM store_special_days WHERE day>=$1::date ORDER BY store_id,day`, []any{day}, func(r *sql.Rows) error {
