@@ -290,17 +290,19 @@ func (s *Storage) StoreMonitor(ctx context.Context, tz, period string) (models.S
 	}
 
 	// «Приёмка»: the receipts of goods shipped to a store by the end of the day (by now today) and not accepted before
-	// the day — those carried over from the days before too. Done when all of them are accepted; started when some were
-	// accepted that day; Start — the first shipment of the day (00:00 — carried over).
-	err = each(`SELECT store_id::text,count(*),count(*) FILTER (WHERE accepted_at IS NULL OR accepted_at>=$2::timestamp OR accepted_at>$3::timestamp),
- count(*) FILTER (WHERE accepted_at>=$1::timestamp AND accepted_at<$2::timestamp AND accepted_at<=$3::timestamp),
+	// the day — those carried over from the days before too. Pending — those not accepted by now, Later — those of a past
+	// day accepted after it (they are accepted, but late). Done when all of them are accepted by now; started when some
+	// were accepted; Start — the first shipment of the day (00:00 — carried over).
+	err = each(`SELECT store_id::text,count(*),count(*) FILTER (WHERE accepted_at IS NULL OR accepted_at>$3::timestamp),
+ count(*) FILTER (WHERE accepted_at>=$1::timestamp AND accepted_at<=$3::timestamp),
+ count(*) FILTER (WHERE accepted_at>=$2::timestamp AND accepted_at<=$3::timestamp),
  to_char(min(GREATEST(shipped_at,$1::timestamp)),'HH24:MI')
  FROM goods_receipts WHERE shipped_at<$2::timestamp AND shipped_at<=$3::timestamp AND (accepted_at IS NULL OR accepted_at>=$1::timestamp)
  GROUP BY store_id`, []any{day, next, now.Format("2006-01-02 15:04:05")}, func(r *sql.Rows) error {
 		var id string
-		var total, pending, accepted int64
+		var total, pending, accepted, later int64
 		v := models.StoreMonitorTask{Name: models.ReceiptTaskName, ShortName: models.ReceiptTaskName, Service: models.ReceiptTaskService, Status: "new"}
-		if err := r.Scan(&id, &total, &pending, &accepted, &v.Start); err != nil {
+		if err := r.Scan(&id, &total, &pending, &accepted, &later, &v.Start); err != nil {
 			return err
 		}
 		if pending == 0 {
@@ -309,6 +311,9 @@ func (s *Storage) StoreMonitor(ctx context.Context, tz, period string) (models.S
 			v.Status = "in_progress"
 		}
 		v.Pending, v.Total = &pending, &total
+		if later > 0 {
+			v.Later = &later
+		}
 		if target := store(id); target != nil {
 			target.Tasks = append(target.Tasks, v)
 		}

@@ -86,6 +86,8 @@ type StoreMonitorTask struct {
 	Start     string `json:"start"`
 	Pending   *int64 `json:"pending"`
 	Total     *int64 `json:"total,omitempty"`
+	// Later: «Приёмка» of a past day — the receipts accepted after the day (Pending counts those not accepted by now).
+	Later *int64 `json:"later,omitempty"`
 }
 
 // The task «Приёмка» of a day: not a task of the task types, made of the receipts of goods of the store (goods_receipts).
