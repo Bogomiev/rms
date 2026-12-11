@@ -109,3 +109,50 @@ func TestGoodsReceiptsTask(t *testing.T) {
 		t.Fatalf("not a date: %q", got)
 	}
 }
+
+// «Приёмка» of a past day: a receipt accepted after the day is shown accepted (counted in Later), not pending; the
+// task is done when all the receipts of the day are accepted by now.
+func TestGoodsReceiptsTaskAcceptedLater(t *testing.T) {
+	s := authTestStorage(t)
+	now := time.Now().UTC()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	if now.Sub(today) < 10*time.Minute {
+		t.Skip("too close to midnight: the moments of the test would fall on the day before")
+	}
+	const store = "00000000-0000-0000-0000-0000000000c1"
+	if _, err := s.db.Exec(`INSERT INTO stores(id,code,name,address,status) VALUES($1,'10071','71_Приёмка','','on')`, store); err != nil {
+		t.Fatal(err)
+	}
+	at := func(days int, hour int) string { return today.AddDate(0, 0, days).Add(time.Duration(hour) * time.Hour).Format(time.DateTime) }
+	// Shipped yesterday: accepted yesterday, accepted this morning, not accepted.
+	if _, err := s.db.Exec(`INSERT INTO goods_receipts(type,id,store_id,shipped_at,accepted_at,seen_at) VALUES
+ ('RECEIPT','y1',$1,$2::timestamp,$3::timestamp,$2::timestamp),('RECEIPT','y2',$1,$2::timestamp,$4::timestamp,$2::timestamp),('RECEIPT','y3',$1,$2::timestamp,NULL,$2::timestamp)`,
+		store, at(-1, 9), at(-1, 15), today.Add(now.Sub(today)/2).Format(time.DateTime)); err != nil {
+		t.Fatal(err)
+	}
+	task := func() models.StoreMonitorTask {
+		t.Helper()
+		m, err := s.StoreMonitor(context.Background(), "UTC", "yesterday")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range m.Stores {
+			for _, x := range v.Tasks {
+				if v.StoreID == store && x.Service == models.ReceiptTaskService {
+					return x
+				}
+			}
+		}
+		t.Fatal("no task")
+		return models.StoreMonitorTask{}
+	}
+	if v := task(); v.Status != "in_progress" || *v.Total != 3 || *v.Pending != 1 || v.Later == nil || *v.Later != 1 {
+		t.Fatalf("one accepted later, one not: %+v", v)
+	}
+	if _, err := s.db.Exec(`UPDATE goods_receipts SET accepted_at=$1::timestamp WHERE id='y3'`, today.Add(now.Sub(today)/2).Format(time.DateTime)); err != nil {
+		t.Fatal(err)
+	}
+	if v := task(); v.Status != "completed" || *v.Total != 3 || *v.Pending != 0 || *v.Later != 2 {
+		t.Fatalf("all accepted, two later: %+v", v)
+	}
+}
