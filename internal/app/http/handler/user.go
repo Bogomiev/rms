@@ -68,6 +68,7 @@ type userData struct {
 	UserToken         string     `json:"user_token"`
 	Name              string     `json:"name"`
 	IsAdmin           bool       `json:"isAdmin"`
+	OwnerID           *int64     `json:"owner_id"`
 }
 
 type userResponse struct {

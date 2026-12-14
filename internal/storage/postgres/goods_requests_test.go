@@ -61,7 +61,7 @@ func TestGoodsRequests(t *testing.T) {
 		t.Fatalf("kinds: %v", kinds)
 	}
 	// The store sees its markdowns only.
-	own, err := s.Markdowns(ctx, store, tz)
+	own, err := s.Markdowns(ctx, store, "markdown", tz)
 	if err != nil || len(own) != 1 || own[0].ID != markdown {
 		t.Fatalf("store list: %+v %v", own, err)
 	}

@@ -12,6 +12,7 @@ import (
 type fake struct {
 	kind    string
 	decided bool
+	asked   string
 }
 
 func (f *fake) GoodsRequests(context.Context, int, string) ([]models.Markdown, error) {
@@ -26,6 +27,25 @@ func (f *fake) DecideGoodsRequest(context.Context, int64, bool, *int, string, in
 }
 func (f *fake) CheckGoodsRequest(context.Context, int64, int64, string) error  { return nil }
 func (f *fake) RevokeGoodsRequest(context.Context, int64, int64, string) error { return nil }
+func (f *fake) StoreReturns(context.Context, int, string) ([]models.StoreReturn, error) {
+	return nil, nil
+}
+func (f *fake) StoreReturn(_ context.Context, id string, _ string) (models.StoreReturn, error) {
+	f.asked = id
+	return models.StoreReturn{ID: id}, nil
+}
+
+// A return request is asked by its id (normalized); another id is invalid.
+func TestReturn(t *testing.T) {
+	f := &fake{}
+	s := New(f, "UTC")
+	if _, err := s.Return(context.Background(), "x"); !errors.Is(err, services.ErrInvalid) {
+		t.Fatal(err)
+	}
+	if _, err := s.Return(context.Background(), "6F9619FF-8B86-D011-B42D-00C04FC964FF"); err != nil || f.asked != "6f9619ff-8b86-d011-b42d-00c04fc964ff" {
+		t.Fatal(err, f.asked)
+	}
+}
 
 // A markdown is approved with a discount, a return or a write-off without one; a rejection needs a message and no
 // discount.

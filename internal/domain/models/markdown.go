@@ -38,6 +38,16 @@ type Markdown struct {
 	CheckedAt string `json:"checked_at"`
 	// Manual: the office cancelled its approval — it waits for the office, RMS does not approve it automatically.
 	Manual bool `json:"manual"`
+	// Marked: the product is marked (Честный ЗНАК); Marks — the marking codes of its units sent with the request.
+	Marked bool     `json:"marked"`
+	Marks  []string `json:"marks"`
+	// A return or a write-off sent (done): the return request it went to 1C with and its status there, the document — the
+	// number of the document of 1C for a return (empty until 1C gives it), the one entered by the store for a write-off.
+	ReturnRequestID string `json:"return_request_id"`
+	ReturnStatus    string `json:"return_status"`
+	// ReturnQueue: the sending of the return to 1C — pending, processing, done or failed (empty for another request).
+	ReturnQueue string `json:"return_queue"`
+	Document        string `json:"document"`
 }
 
 // The kinds of the requests of the stores (markdowns keeps all of them).
@@ -54,8 +64,9 @@ type GoodsRequestDecision struct {
 	Message  string `json:"message"`
 }
 
-// MarkdownInput sends a batch for approval.
+// MarkdownInput sends a batch for approval: a markdown (by default), a return or a write-off.
 type MarkdownInput struct {
+	Kind      string  `json:"kind"`
 	StoreID   string  `json:"store_id"`
 	ProductID string  `json:"product_id"`
 	Quantity  float64 `json:"quantity"`
@@ -63,6 +74,18 @@ type MarkdownInput struct {
 	Expires   string  `json:"expires"`
 	ShelfLife string  `json:"shelf_life"`
 	Comment   string  `json:"comment"`
+	// Marks: the marking codes of a marked product, one per unit (none for another product).
+	Marks []string `json:"marks"`
+}
+
+// GoodsSend sends the approved returns of a store to 1C (Seller — the seller of the store sending them) or writes off its
+// approved write-offs (Document — the document of the write-off).
+type GoodsSend struct {
+	StoreID  string  `json:"store_id"`
+	Kind     string  `json:"kind"`
+	IDs      []int64 `json:"ids"`
+	Seller   string  `json:"seller"`
+	Document string  `json:"document"`
 }
 
 // MarkdownProduct is a product found by a scanned barcode with the quantity the scan adds: 1 for a piece, the
@@ -73,6 +96,7 @@ type MarkdownProduct struct {
 	Name     string  `json:"name"`
 	Barcode  string  `json:"barcode"`
 	IsWeight bool    `json:"is_weight"`
+	Marked   bool    `json:"marked"`
 	Price    *string `json:"price"`
 	Quantity float64 `json:"quantity"`
 }

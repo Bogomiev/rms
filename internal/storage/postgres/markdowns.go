@@ -21,17 +21,31 @@ const markdownColumns = `m.id,m.store_id::text,s.code,s.name,m.product_id::text,
  m.quantity::float8,to_char(m.produced,'YYYY-MM-DD'),to_char(m.expires,'YYYY-MM-DD'),m.shelf_life,m.comment,m.status,m.discount,
  cu.name,to_char(m.created_at,'YYYY-MM-DD"T"HH24:MI:SS'),COALESCE(su.name,''),to_char(m.status_at,'YYYY-MM-DD"T"HH24:MI:SS'),
  COALESCE((SELECT string_agg(id::text,',' ORDER BY created_at,id) FROM markdown_photos WHERE markdown_id=m.id),''),
- m.kind,m.reason,m.decision,COALESCE(ku.name,''),COALESCE(to_char(m.checked_at,'YYYY-MM-DD"T"HH24:MI:SS'),''),m.manual`
+ m.kind,m.reason,m.decision,COALESCE(ku.name,''),COALESCE(to_char(m.checked_at,'YYYY-MM-DD"T"HH24:MI:SS'),''),m.manual,
+ COALESCE((SELECT array_agg(mark ORDER BY mark) FROM markdown_marks WHERE markdown_id=m.id),'{}'),
+ COALESCE(p.marking_type NOT IN ('','БезОсобенностейУчета'),false),
+ COALESCE(m.return_request_id::text,''),CASE WHEN m.return_request_id IS NULL THEN m.document ELSE COALESCE(rr.number,'') END,COALESCE(rr.status,''),
+ CASE WHEN m.return_request_id IS NULL THEN -1 ELSE COALESCE((SELECT q.status FROM message_queue q WHERE q.task_handler='return_request'
+  AND q.payload->>'id'=m.return_request_id::text ORDER BY q.id DESC LIMIT 1),-1) END`
 const markdownFrom = ` FROM markdowns m JOIN stores s ON s.id=m.store_id LEFT JOIN products p ON p.id=m.product_id
- JOIN users cu ON cu.id=m.created_by LEFT JOIN users su ON su.id=m.status_by LEFT JOIN users ku ON ku.id=m.checked_by`
+ JOIN users cu ON cu.id=m.created_by LEFT JOIN users su ON su.id=m.status_by LEFT JOIN users ku ON ku.id=m.checked_by
+ LEFT JOIN return_request rr ON rr.id=m.return_request_id`
 
 func scanMarkdown(row interface{ Scan(...any) error }) (models.Markdown, error) {
 	var v models.Markdown
 	var photos string
 	var discount sql.NullInt64
+	var marks pq.StringArray
+	var queue int
 	err := row.Scan(&v.ID, &v.StoreID, &v.StoreCode, &v.StoreName, &v.ProductID, &v.Code, &v.Name, &v.Barcode, &v.IsWeight, &v.Price,
 		&v.Quantity, &v.Produced, &v.Expires, &v.ShelfLife, &v.Comment, &v.Status, &discount,
-		&v.CreatedBy, &v.CreatedAt, &v.StatusBy, &v.StatusAt, &photos, &v.Kind, &v.Reason, &v.Decision, &v.CheckedBy, &v.CheckedAt, &v.Manual)
+		&v.CreatedBy, &v.CreatedAt, &v.StatusBy, &v.StatusAt, &photos, &v.Kind, &v.Reason, &v.Decision, &v.CheckedBy, &v.CheckedAt, &v.Manual, &marks, &v.Marked,
+		&v.ReturnRequestID, &v.Document, &v.ReturnStatus, &queue)
+	v.ReturnQueue = queueStates[queue]
+	v.Marks = []string(marks)
+	if v.Marks == nil {
+		v.Marks = []string{}
+	}
 	if discount.Valid {
 		d := int(discount.Int64)
 		v.Discount = &d
@@ -43,10 +57,12 @@ func scanMarkdown(row interface{ Scan(...any) error }) (models.Markdown, error) 
 	return v, err
 }
 
-// Markdowns lists the markdowns of a store: pending and approved ones and those finished or rejected today, the most
-// urgent first (the returns and the write-offs are not among them).
-func (s *Storage) Markdowns(ctx context.Context, store string, tz string) ([]models.Markdown, error) {
-	where, args := " WHERE m.store_id=$2::uuid AND m.kind='markdown' AND (m.status IN ('pending','approved') OR m.status_at::date="+markdownToday("$1")+")", []any{tz, store}
+// Markdowns lists the requests of a kind of a store: pending and approved ones and those finished, rejected or withdrawn
+// today, the most urgent first. Returns and write-offs sent (done) stay for a week, a return sent stays until 1C gives
+// the number of its document.
+func (s *Storage) Markdowns(ctx context.Context, store, kind string, tz string) ([]models.Markdown, error) {
+	where, args := " WHERE m.store_id=$2::uuid AND m.kind=$3 AND (m.status IN ('pending','approved') OR m.status_at::date="+markdownToday("$1")+
+		" OR (m.kind<>'markdown' AND m.status='done' AND (m.status_at::date>"+markdownToday("$1")+"-7 OR (m.return_request_id IS NOT NULL AND rr.number IS NULL AND rr.status NOT IN ('CANCELLED','COMPLETED')))))", []any{tz, store, kind}
 	rows, err := s.db.QueryContext(ctx, "SELECT "+markdownColumns+markdownFrom+where+" ORDER BY m.expires,m.id", args...)
 	if err != nil {
 		return nil, err
@@ -73,27 +89,51 @@ func (s *Storage) Markdown(ctx context.Context, id int64, tz string) (models.Mar
 func (s *Storage) MarkdownProduct(ctx context.Context, store string, barcodes []string, tz string) (models.MarkdownProduct, string, error) {
 	var v models.MarkdownProduct
 	var found string
-	err := s.db.QueryRowContext(ctx, `SELECT p.id::text,p.code,p.name,p.is_weight,b.barcode,
+	err := s.db.QueryRowContext(ctx, `SELECT p.id::text,p.code,p.name,p.is_weight,p.marking_type NOT IN ('','БезОсобенностейУчета'),b.barcode,
  (SELECT (price::numeric(30,2))::text FROM prices WHERE price_type=s.price_type AND product_id=p.id AND period<=(CURRENT_TIMESTAMP AT TIME ZONE $3) ORDER BY period DESC,doc_id DESC LIMIT 1)
  FROM product_barcodes b JOIN products p ON p.id=b.product_id JOIN stores s ON s.id=$1::uuid
- WHERE b.barcode=ANY($2::text[]) ORDER BY array_position($2::text[],b.barcode),b.is_base DESC,b.position LIMIT 1`, store, pq.Array(barcodes), tz).Scan(&v.ID, &v.Code, &v.Name, &v.IsWeight, &found, &v.Price)
+ WHERE b.barcode=ANY($2::text[]) ORDER BY array_position($2::text[],b.barcode),b.is_base DESC,b.position LIMIT 1`, store, pq.Array(barcodes), tz).Scan(&v.ID, &v.Code, &v.Name, &v.IsWeight, &v.Marked, &found, &v.Price)
 	v.Barcode = found
 	return v, found, personnelError(err)
 }
 
-// AddMarkdown sends a batch for approval; an active position of the same batch in the store is a conflict.
+// AddMarkdown sends a batch for approval; an active position of the same batch in the store is a conflict. A marked
+// product (Честный ЗНАК) comes with a marking code per unit, another one with none (invalid otherwise); a code already
+// in an active request is a conflict.
 func (s *Storage) AddMarkdown(ctx context.Context, in models.MarkdownInput, user int64, tz string) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
+	var marked bool
+	if err = tx.QueryRowContext(ctx, "SELECT marking_type NOT IN ('','БезОсобенностейУчета') FROM products WHERE id=$1::uuid", in.ProductID).Scan(&marked); err != nil {
+		return 0, personnelError(err)
+	}
+	if marked != (len(in.Marks) > 0) || (marked && float64(len(in.Marks)) != in.Quantity) {
+		return 0, storage.ErrInvalid
+	}
+	if marked {
+		var taken bool
+		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM markdown_marks k JOIN markdowns m ON m.id=k.markdown_id
+ WHERE k.mark=ANY($1::text[]) AND m.status IN ('pending','approved'))`, pq.Array(in.Marks)).Scan(&taken); err != nil {
+			return 0, err
+		}
+		if taken {
+			return 0, storage.ErrConflict
+		}
+	}
 	var id int64
-	err = tx.QueryRowContext(ctx, `INSERT INTO markdowns(store_id,product_id,quantity,produced,expires,shelf_life,comment,created_by,created_at,status_by,status_at)
- VALUES($1::uuid,$2::uuid,$3,$4::date,$5::date,$6,$7,$8,`+markdownNow("$9")+`,$8,`+markdownNow("$9")+`) RETURNING id`,
-		in.StoreID, in.ProductID, in.Quantity, in.Produced, in.Expires, in.ShelfLife, in.Comment, user, tz).Scan(&id)
+	err = tx.QueryRowContext(ctx, `INSERT INTO markdowns(store_id,product_id,quantity,produced,expires,shelf_life,comment,created_by,created_at,status_by,status_at,kind)
+ VALUES($1::uuid,$2::uuid,$3,$4::date,$5::date,$6,$7,$8,`+markdownNow("$9")+`,$8,`+markdownNow("$9")+`,COALESCE(NULLIF($10,''),'markdown')) RETURNING id`,
+		in.StoreID, in.ProductID, in.Quantity, in.Produced, in.Expires, in.ShelfLife, in.Comment, user, tz, in.Kind).Scan(&id)
 	if err != nil {
 		return 0, personnelError(err)
+	}
+	if len(in.Marks) > 0 {
+		if _, err = tx.ExecContext(ctx, "INSERT INTO markdown_marks(markdown_id,mark) SELECT $1,unnest($2::text[])", id, pq.Array(in.Marks)); err != nil {
+			return 0, personnelError(err)
+		}
 	}
 	if err = markdownHistory(ctx, tx, id, "pending", user, tz); err != nil {
 		return 0, err
@@ -138,6 +178,12 @@ func (s *Storage) changeMarkdown(ctx context.Context, id int64, from []string, s
 // FinishMarkdown is set by the store on a pending or approved position (sold out or no longer needed).
 func (s *Storage) FinishMarkdown(ctx context.Context, id int64, user int64, tz string) error {
 	return s.changeMarkdown(ctx, id, []string{"pending", "approved"}, "", nil, "done", user, tz)
+}
+
+// WithdrawMarkdown is set by the store on a request still waiting for approval: it is withdrawn (cancelled), nobody
+// decides it; a request in another status is a conflict.
+func (s *Storage) WithdrawMarkdown(ctx context.Context, id int64, user int64, tz string) error {
+	return s.changeMarkdown(ctx, id, []string{"pending"}, "", nil, "cancelled", user, tz)
 }
 
 // ApproveDueMarkdowns approves the markdowns pending for at least after with the discount (the returns and the
@@ -224,6 +270,91 @@ func (s *Storage) RevokeGoodsRequest(ctx context.Context, id, user int64, tz str
 func (s *Storage) CheckGoodsRequest(ctx context.Context, id, user int64, tz string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE markdowns SET checked_by=$2,checked_at=`+markdownNow("$3")+`
  WHERE id=$1 AND status='approved' AND status_by IS NULL AND checked_at IS NULL`, id, user, tz)
+	if err != nil {
+		return personnelError(err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 1 {
+		return err
+	}
+	var exists bool
+	if err = s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM markdowns WHERE id=$1)", id).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return storage.ErrNotFound
+	}
+	return storage.ErrConflict
+}
+
+// lockApproved locks the requests sent by the store: each of them is an approved request of the kind of the store (a
+// conflict otherwise, the request was decided or sent again meanwhile).
+func lockApproved(ctx context.Context, tx *sql.Tx, store, kind string, ids []int64) error {
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM (SELECT id FROM markdowns WHERE id=ANY($1::bigint[]) AND store_id=$2::uuid AND kind=$3
+ AND status='approved' FOR UPDATE) l`, pq.Array(ids), store, kind).Scan(&n); err != nil {
+		return personnelError(err)
+	}
+	if n != len(ids) {
+		return storage.ErrConflict
+	}
+	return nil
+}
+
+// sendApproved marks the approved requests sent (done) with the return request or the document and writes the history.
+func sendApproved(ctx context.Context, tx *sql.Tx, ids []int64, returnRequest any, document string, user int64, tz string) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE markdowns SET status='done',status_by=$2,status_at=`+markdownNow("$3")+`,return_request_id=$4::uuid,document=$5
+ WHERE id=ANY($1::bigint[])`, pq.Array(ids), user, tz, returnRequest, document); err != nil {
+		return personnelError(err)
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO markdown_history(markdown_id,status,user_id,at) SELECT unnest($1::bigint[]),'done',$2,`+markdownNow("$3"), pq.Array(ids), user, tz)
+	return personnelError(err)
+}
+
+// SendMarkdownReturns sends the approved returns of a store to 1C: the return request r with the message of the queue
+// that sends it, the returns marked sent with it, in one transaction.
+func (s *Storage) SendMarkdownReturns(ctx context.Context, store string, ids []int64, r models.ReturnRequest, message models.Message, user int64, tz string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = lockApproved(ctx, tx, store, models.RequestReturn, ids); err != nil {
+		return err
+	}
+	if _, err = addMessage(ctx, tx, message); err != nil {
+		return err
+	}
+	if err = (returnTx{tx}).ValidateReturn(ctx, r); err != nil {
+		return err
+	}
+	if err = (returnTx{tx}).SaveReturn(ctx, r, true); err != nil {
+		return err
+	}
+	if err = sendApproved(ctx, tx, ids, r.ID.String(), "", user, tz); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// WriteOffMarkdowns writes off the approved write-offs of a store with the document entered by the store.
+func (s *Storage) WriteOffMarkdowns(ctx context.Context, store string, ids []int64, document string, user int64, tz string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = lockApproved(ctx, tx, store, models.RequestWriteOff, ids); err != nil {
+		return err
+	}
+	if err = sendApproved(ctx, tx, ids, nil, document, user, tz); err != nil {
+		return err
+	}
+	return personnelError(tx.Commit())
+}
+
+// SetMarkdownDocument changes the document of a write-off written off; another request is a conflict.
+func (s *Storage) SetMarkdownDocument(ctx context.Context, id int64, document string) error {
+	res, err := s.db.ExecContext(ctx, "UPDATE markdowns SET document=$2 WHERE id=$1 AND kind='writeoff' AND status='done' AND return_request_id IS NULL", id, document)
 	if err != nil {
 		return personnelError(err)
 	}
