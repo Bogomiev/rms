@@ -63,7 +63,7 @@ func (s *Storage) StoreMonitor(ctx context.Context, tz, period string) (models.S
 	weekday := (int(today.Weekday()) + 6) % 7
 	err := each(`SELECT s.id::text,s.code,s.name,s.address,s.status,COALESCE(r.name,''),COALESCE(u.name,''),s.hours,
  sd.is_open,COALESCE(to_char(sd.opens,'HH24:MI'),''),COALESCE(to_char(sd.closes,'HH24:MI'),''),COALESCE(sd.reason,''),
- COALESCE(to_char(s.status_date,'YYYY-MM-DD'),''),COALESCE(s.format,''),COALESCE(o.name,''),COALESCE(o.legal_entity,''),COALESCE(o.franchise,false)
+ COALESCE(to_char(s.status_date,'YYYY-MM-DD'),''),COALESCE(s.format,''),COALESCE(o.name,''),COALESCE(o.legal_entity,''),COALESCE(o.franchise,false),COALESCE(s.owner_id,0)
  FROM stores s LEFT JOIN regions r ON r.id=s.region_id LEFT JOIN users u ON u.id=s.tu_user_id LEFT JOIN store_owners o ON o.id=s.owner_id
  LEFT JOIN store_special_days sd ON sd.store_id=s.id AND sd.day=$1::date
  WHERE NOT `+closedStore("s")+` AND s.status<>'arch'
@@ -73,7 +73,7 @@ func (s *Storage) StoreMonitor(ctx context.Context, tz, period string) (models.S
 		var special sql.NullBool
 		var opens, closes string
 		if err := r.Scan(&v.StoreID, &v.Code, &v.Name, &v.Address, &v.Status, &v.Region, &v.TU, &hours, &special, &opens, &closes, &v.Special,
-			&v.StatusDate, &v.Format, &v.Owner, &v.LegalEntity, &v.Franchise); err != nil {
+			&v.StatusDate, &v.Format, &v.Owner, &v.LegalEntity, &v.Franchise, &v.OwnerID); err != nil {
 			return err
 		}
 		if len(hours) > 0 && string(hours) != "null" {

@@ -14,12 +14,15 @@ import (
 
 // MarkdownService manages markdowns for any signed-in user of the store; positions are approved automatically.
 type MarkdownService interface {
-	StoreMarkdowns(context.Context, string) ([]models.Markdown, error)
+	StoreMarkdowns(context.Context, string, string) ([]models.Markdown, error)
 	Product(context.Context, string, string) (models.MarkdownProduct, error)
 	Add(context.Context, models.MarkdownInput, int64) (models.Markdown, error)
 	Finish(context.Context, int64, int64) error
+	Withdraw(context.Context, int64, int64) error
 	AddPhoto(context.Context, int64, []byte, int64) (string, error)
 	Photo(context.Context, string) (string, io.ReadCloser, error)
+	Send(context.Context, models.GoodsSend, int64) error
+	SetDocument(context.Context, int64, string) error
 }
 
 func (h *Handler) ConfigureMarkdowns(s MarkdownService) { h.markdowns = s }
@@ -32,9 +35,9 @@ func markdownError(w http.ResponseWriter, r *http.Request, err error) {
 	writeServiceError(w, r, err)
 }
 
-// StoreMarkdownList lists the positions of the store given by ?store_id=.
+// StoreMarkdownList lists the requests of the store given by ?store_id= of the kind ?kind= (markdowns by default).
 func (h *Handler) StoreMarkdownList(w http.ResponseWriter, r *http.Request) {
-	v, e := h.markdowns.StoreMarkdowns(r.Context(), r.URL.Query().Get("store_id"))
+	v, e := h.markdowns.StoreMarkdowns(r.Context(), r.URL.Query().Get("store_id"), r.URL.Query().Get("kind"))
 	if e != nil {
 		markdownError(w, r, e)
 		return
@@ -81,6 +84,50 @@ func (h *Handler) FinishMarkdown(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stopperResult(w, r, h.markdowns.Finish(r.Context(), id, user))
+}
+
+// SendMarkdowns: the store sends its approved returns to 1C or writes off its approved write-offs.
+func (h *Handler) SendMarkdowns(w http.ResponseWriter, r *http.Request) {
+	user, ok := claimsUser(w, r)
+	if !ok {
+		return
+	}
+	var in models.GoodsSend
+	if !decodeRequest(w, r, &in) {
+		return
+	}
+	stopperResult(w, r, h.markdowns.Send(r.Context(), in, user))
+}
+
+// SetMarkdownDocument: the store changes the document of a write-off written off, {"document": "..."}.
+func (h *Handler) SetMarkdownDocument(w http.ResponseWriter, r *http.Request) {
+	if _, ok := claimsUser(w, r); !ok {
+		return
+	}
+	id, ok := resourceID(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Document string `json:"document"`
+	}
+	if !decodeRequest(w, r, &in) {
+		return
+	}
+	stopperResult(w, r, h.markdowns.SetDocument(r.Context(), id, in.Document))
+}
+
+// WithdrawMarkdown: the store withdraws its request still waiting for approval.
+func (h *Handler) WithdrawMarkdown(w http.ResponseWriter, r *http.Request) {
+	user, ok := claimsUser(w, r)
+	if !ok {
+		return
+	}
+	id, ok := resourceID(w, r)
+	if !ok {
+		return
+	}
+	stopperResult(w, r, h.markdowns.Withdraw(r.Context(), id, user))
 }
 
 // AddMarkdownPhoto takes {"content": base64} — one photo per request, at most markdown.MaxPhotoBytes.

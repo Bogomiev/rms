@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/render"
 	"rms/internal/domain/models"
 )
@@ -14,6 +15,28 @@ type GoodsRequestService interface {
 	Decide(context.Context, int64, bool, models.GoodsRequestDecision, int64) (models.Markdown, error)
 	Check(context.Context, int64, int64) (models.Markdown, error)
 	Revoke(context.Context, int64, int64) (models.Markdown, error)
+	Returns(context.Context) ([]models.StoreReturn, error)
+	Return(context.Context, string) (models.StoreReturn, error)
+}
+
+// StoreReturns lists the return requests of the stores with the state of their sending to 1C (read only).
+func (h *Handler) StoreReturns(w http.ResponseWriter, r *http.Request) {
+	v, e := h.goodsRequests.Returns(r.Context())
+	if e != nil {
+		writeServiceError(w, r, e)
+		return
+	}
+	resourceResponse(w, r, v)
+}
+
+// StoreReturn gives a return request with its lines and marking codes.
+func (h *Handler) StoreReturn(w http.ResponseWriter, r *http.Request) {
+	v, e := h.goodsRequests.Return(r.Context(), chi.URLParam(r, "id"))
+	if e != nil {
+		writeServiceError(w, r, e)
+		return
+	}
+	resourceResponse(w, r, v)
 }
 
 func (h *Handler) ConfigureGoodsRequests(s GoodsRequestService) { h.goodsRequests = s }

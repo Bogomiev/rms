@@ -9,6 +9,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
 	"rms/internal/domain/models"
 	"rms/internal/services"
 )
@@ -19,6 +21,8 @@ type Storage interface {
 	DecideGoodsRequest(context.Context, int64, bool, *int, string, int64, string) error
 	CheckGoodsRequest(context.Context, int64, int64, string) error
 	RevokeGoodsRequest(context.Context, int64, int64, string) error
+	StoreReturns(context.Context, int, string) ([]models.StoreReturn, error)
+	StoreReturn(context.Context, string, string) (models.StoreReturn, error)
 }
 
 // The list holds the active requests and those changed in the last listDays.
@@ -30,6 +34,23 @@ type Service struct {
 }
 
 func New(s Storage, timezone string) *Service { return &Service{storage: s, timezone: timezone} }
+
+// Returns lists the return requests of the stores (read only): the active ones and those of the last listDays, with
+// the state of their sending to 1C.
+func (s *Service) Returns(ctx context.Context) ([]models.StoreReturn, error) {
+	v, e := s.storage.StoreReturns(ctx, listDays, s.timezone)
+	return v, services.PersonnelError(e)
+}
+
+// Return gives a return request with its lines and marking codes.
+func (s *Service) Return(ctx context.Context, id string) (models.StoreReturn, error) {
+	parsed, err := uuid.Parse(id)
+	if err != nil || parsed == uuid.Nil {
+		return models.StoreReturn{}, services.ErrInvalid
+	}
+	v, e := s.storage.StoreReturn(ctx, parsed.String(), s.timezone)
+	return v, services.PersonnelError(e)
+}
 
 func (s *Service) Requests(ctx context.Context) ([]models.Markdown, error) {
 	v, e := s.storage.GoodsRequests(ctx, listDays, s.timezone)

@@ -31,6 +31,7 @@ type StoreMonitorStore struct {
 	StatusDate   string               `json:"status_date"`
 	Format       string               `json:"format"`
 	Owner        string               `json:"owner"`
+	OwnerID      int64                `json:"owner_id"`
 	LegalEntity  string               `json:"legal_entity"`
 	Franchise    bool                 `json:"franchise"`
 	Hours        *StoreHours          `json:"hours"`

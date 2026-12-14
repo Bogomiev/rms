@@ -47,6 +47,7 @@ type Handler struct {
 	salesPlans        SalesPlanService
 	territory         TerritoryService
 	storeDirectory    StoreDirectoryService
+	franchise         FranchiseService
 	productCategories ProductCategoryService
 	priceTags         PriceTagService
 	prices            PriceService

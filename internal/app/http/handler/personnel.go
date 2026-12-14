@@ -41,7 +41,7 @@ func resourceResponse(w http.ResponseWriter, r *http.Request, data any) {
 	}{resp.OK(), data})
 }
 func toUserData(u models.User) userData {
-	return userData{SellerSelectionAvailable: u.SellerSelectionAvailable, StoreSelectionAvailable: u.StoreSelectionAvailable, StoreSelectionRequired: u.StoreSelectionRequired, LoginBlockedUntil: u.LoginBlockedUntil, ID: u.ID, Name: u.Name, UserToken: u.UserToken, IsAdmin: u.IsAdmin, Position: u.Position, PositionName: u.PositionName}
+	return userData{SellerSelectionAvailable: u.SellerSelectionAvailable, StoreSelectionAvailable: u.StoreSelectionAvailable, StoreSelectionRequired: u.StoreSelectionRequired, LoginBlockedUntil: u.LoginBlockedUntil, ID: u.ID, Name: u.Name, UserToken: u.UserToken, IsAdmin: u.IsAdmin, Position: u.Position, PositionName: u.PositionName, OwnerID: u.OwnerID}
 }
 func (h *Handler) UserByID(w http.ResponseWriter, r *http.Request) {
 	id, ok := resourceID(w, r)

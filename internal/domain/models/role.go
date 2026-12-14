@@ -32,9 +32,11 @@ const (
 	AppMerchandiser = "merchandiser"
 	// AppPricing is «АРМ ценообразователя»: the prices of 1C by the pricing models and the stores.
 	AppPricing = "pricing"
+	// AppFranchise is «АРМ УФ» (the manager of a franchise): the monitoring of the stores of the owner given to the user.
+	AppFranchise = "franchise"
 )
 
-var RoleApps = []string{AppStore, AppStoppers, AppTerritory, AppEquipment, AppSalesPlans, AppMerchandiser, AppPricing}
+var RoleApps = []string{AppStore, AppStoppers, AppTerritory, AppEquipment, AppSalesPlans, AppMerchandiser, AppPricing, AppFranchise}
 
 // Position is a position of the users: Name — its code (RMS knows the admin position by it), Title — for people.
 type Position struct {
@@ -54,6 +56,8 @@ type UserInput struct {
 	Password          string     `json:"password"`
 	IsAdmin           bool       `json:"is_admin"`
 	Position          *int64     `json:"position"`
+	// OwnerID: the owner (franchise) the user manages in «АРМ УФ».
+	OwnerID *int64 `json:"owner_id"`
 }
 type PositionInput struct {
 	SellerSelectionAvailable bool `json:"seller_selection_available"`

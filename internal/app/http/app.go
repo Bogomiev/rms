@@ -52,6 +52,7 @@ type Dependencies struct {
 	SalesPlans  hdlr.SalesPlanService
 	Territory   hdlr.TerritoryService
 	StoreDir    hdlr.StoreDirectoryService
+	Franchise   hdlr.FranchiseService
 	Categories  hdlr.ProductCategoryService
 	PriceTags   hdlr.PriceTagService
 	Prices      hdlr.PriceService
@@ -84,6 +85,7 @@ func New(cfg Config, deps Dependencies) *App {
 	handler.ConfigureSalesPlans(deps.SalesPlans)
 	handler.ConfigureTerritory(deps.Territory)
 	handler.ConfigureStoreDirectory(deps.StoreDir)
+	handler.ConfigureFranchise(deps.Franchise)
 	handler.ConfigureProductCategories(deps.Categories)
 	handler.ConfigurePriceTags(deps.PriceTags)
 	handler.ConfigureProductInfo(deps.ProductInfo, deps.Marketplace)
@@ -208,6 +210,13 @@ func New(cfg Config, deps Dependencies) *App {
 	// The card of a store in «АРМ ТУ» (the stores directory): read and changed by everyone given «АРМ ТУ».
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.AppAccess(models.AppTerritory)).Get("/sales/stores/{id}/card", handler.StoreCard)
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.AppAccess(models.AppTerritory)).Put("/sales/stores/{id}/card", handler.PatchStoreCard)
+	// «АРМ УФ»: the monitoring of «АРМ ТУ» of the stores of the owner (franchise) given to the user in the administration.
+	router.Route("/franchise/stores", func(r chi.Router) {
+		r.Use(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.AppAccess(models.AppFranchise))
+		r.Get("/", handler.FranchiseStores)
+		r.Get("/{id}/hours", handler.FranchiseStoreHours)
+		r.Get("/{id}/card", handler.FranchiseStoreCard)
+	})
 	// A seller of a store comes in or out (the site of the store; any signed-in user); the favourite stores of the user.
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Post("/sellers/events", handler.SellerEvent)
 	// The last action of the seller chosen on a device of a store (the site, at most every 5 minutes).
@@ -225,6 +234,9 @@ func New(cfg Config, deps Dependencies) *App {
 		r.Put("/{id}/reject", handler.RejectGoodsRequest)
 		r.Put("/{id}/check", handler.CheckGoodsRequest)
 		r.Put("/{id}/revoke", handler.RevokeGoodsRequest)
+		// The return requests of the stores as they go to 1C (read only).
+		r.Get("/returns", handler.StoreReturns)
+		r.Get("/returns/{id}", handler.StoreReturn)
 	})
 	// «АРМ ценообразователя»: the prices of 1C by the pricing models and the stores — for the roles given the
 	// application and the admins.
@@ -242,6 +254,9 @@ func New(cfg Config, deps Dependencies) *App {
 		r.Post("/", handler.CreateMarkdown)
 		r.Get("/product", handler.MarkdownProduct)
 		r.Put("/{id}/finish", handler.FinishMarkdown)
+		r.Put("/{id}/withdraw", handler.WithdrawMarkdown)
+		r.Post("/send", handler.SendMarkdowns)
+		r.Put("/{id}/document", handler.SetMarkdownDocument)
 		r.Post("/{id}/photos", handler.AddMarkdownPhoto)
 		r.Get("/photos/{photo}", handler.MarkdownPhotoContent)
 	})

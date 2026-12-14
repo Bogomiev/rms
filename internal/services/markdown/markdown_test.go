@@ -20,8 +20,14 @@ type stub struct {
 	found   string
 	added   models.MarkdownInput
 	photo   models.MarkdownPhoto
-	pending error
-	due     []any
+	pending   error
+	due       []any
+	withdrawn int64
+	listed    []string
+	sent      models.ReturnRequest
+	message   models.Message
+	document  string
+	markdowns map[int64]models.Markdown
 }
 
 func (s *stub) MarkdownProduct(_ context.Context, _ string, codes []string, _ string) (models.MarkdownProduct, string, error) {
@@ -33,6 +39,9 @@ func (s *stub) AddMarkdown(_ context.Context, in models.MarkdownInput, _ int64, 
 	return 7, nil
 }
 func (s *stub) Markdown(_ context.Context, id int64, _ string) (models.Markdown, error) {
+	if v, ok := s.markdowns[id]; ok {
+		return v, nil
+	}
 	return models.Markdown{ID: id}, nil
 }
 func (s *stub) ApproveDueMarkdowns(_ context.Context, after time.Duration, discount int, tz string) (int64, error) {
@@ -40,8 +49,24 @@ func (s *stub) ApproveDueMarkdowns(_ context.Context, after time.Duration, disco
 	return 2, nil
 }
 func (s *stub) MarkdownPending(context.Context, int64) error { return s.pending }
+func (s *stub) WithdrawMarkdown(_ context.Context, id int64, _ int64, _ string) error {
+	s.withdrawn = id
+	return nil
+}
 func (s *stub) AddMarkdownPhoto(_ context.Context, p models.MarkdownPhoto, _ int64, _ string) error {
 	s.photo = p
+	return nil
+}
+func (s *stub) Markdowns(_ context.Context, store, kind string, _ string) ([]models.Markdown, error) {
+	s.listed = []string{store, kind}
+	return nil, nil
+}
+func (s *stub) SendMarkdownReturns(_ context.Context, store string, ids []int64, r models.ReturnRequest, m models.Message, _ int64, _ string) error {
+	s.sent, s.message = r, m
+	return nil
+}
+func (s *stub) WriteOffMarkdowns(_ context.Context, store string, ids []int64, document string, _ int64, _ string) error {
+	s.document = document
 	return nil
 }
 func (s *stub) MarkdownPhoto(_ context.Context, id string) (models.MarkdownPhoto, error) {
@@ -120,8 +145,107 @@ func TestAdd(t *testing.T) {
 	if _, err := s.Add(ctx, with(func(v *models.MarkdownInput) { v.Expires = day(0) }), 1); err != nil {
 		t.Fatal(err)
 	}
-	if st.added.StoreID != strings.ToLower(store) || st.added.Comment != "Подтаял" {
+	if st.added.StoreID != strings.ToLower(store) || st.added.Comment != "Подтаял" || st.added.Marks != nil {
 		t.Fatalf("normalized: %+v", st.added)
+	}
+
+	// The marking codes: one per unit, of the form of a code, not repeated; trimmed.
+	const a, b = "(01)04607012345678(21)abc(93)dGVz", "(01)04607012345678(21)xyz(93)dGVz"
+	for i, in := range []models.MarkdownInput{
+		with(func(v *models.MarkdownInput) { v.Quantity, v.Marks = 2, []string{a} }),
+		with(func(v *models.MarkdownInput) { v.Quantity, v.Marks = 2, []string{a, a} }),
+		with(func(v *models.MarkdownInput) { v.Quantity, v.Marks = 1, []string{"4607012345678"} }),
+		with(func(v *models.MarkdownInput) { v.Quantity, v.Marks = 1, []string{" "} }),
+		with(func(v *models.MarkdownInput) { v.Quantity, v.Marks = 1.5, []string{a} }),
+	} {
+		if _, err := s.Add(ctx, in, 1); !errors.Is(err, services.ErrInvalid) {
+			t.Fatalf("marks %d: %v", i, err)
+		}
+	}
+	if _, err := s.Add(ctx, with(func(v *models.MarkdownInput) { v.Quantity, v.Marks = 2, []string{" " + a, b} }), 1); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.added.Marks) != 2 || st.added.Marks[0] != a {
+		t.Fatalf("marks: %v", st.added.Marks)
+	}
+
+	// A return or a write-off of an expired batch may be sent, a markdown may not; the kind is one of the three.
+	expired := func(kind string) models.MarkdownInput {
+		return with(func(v *models.MarkdownInput) { v.Kind, v.Produced, v.Expires = kind, day(-10), day(-1) })
+	}
+	for _, kind := range []string{"return", "writeoff"} {
+		if _, err := s.Add(ctx, expired(kind), 1); err != nil || st.added.Kind != kind {
+			t.Fatal(kind, err, st.added.Kind)
+		}
+	}
+	if _, err := s.Add(ctx, expired("other"), 1); !errors.Is(err, services.ErrInvalid) {
+		t.Fatal(err)
+	}
+	if _, err := s.Add(ctx, base, 1); err != nil || st.added.Kind != "markdown" {
+		t.Fatal(err, st.added.Kind)
+	}
+	if _, err := s.StoreMarkdowns(ctx, store, ""); err != nil || st.listed[1] != "markdown" {
+		t.Fatal(err, st.listed)
+	}
+	if _, err := s.StoreMarkdowns(ctx, store, "x"); !errors.Is(err, services.ErrInvalid) {
+		t.Fatal(err)
+	}
+}
+
+func TestSend(t *testing.T) {
+	const caviar, milk = "00000000-0000-0000-0000-0000000000c1", "00000000-0000-0000-0000-0000000000c2"
+	const seller = "00000000-0000-0000-0000-0000000000d1"
+	id := strings.ToLower(store)
+	st := &stub{markdowns: map[int64]models.Markdown{
+		1: {ID: 1, StoreID: id, Kind: "return", Status: "approved", ProductID: caviar, Quantity: 1, Marks: []string{"m1"}},
+		2: {ID: 2, StoreID: id, Kind: "return", Status: "approved", ProductID: milk, Quantity: 0.5},
+		3: {ID: 3, StoreID: id, Kind: "return", Status: "approved", ProductID: caviar, Quantity: 2, Marks: []string{"m2", "m3"}},
+		4: {ID: 4, StoreID: id, Kind: "return", Status: "pending", ProductID: milk, Quantity: 1},
+		5: {ID: 5, StoreID: id, Kind: "writeoff", Status: "approved", ProductID: milk, Quantity: 1},
+	}}
+	s := New(st, nil, "UTC")
+	ctx := context.Background()
+	in := models.GoodsSend{StoreID: store, Kind: "return", IDs: []int64{1, 2, 3}, Seller: seller}
+	for i, bad := range []models.GoodsSend{
+		{StoreID: store, Kind: "return", IDs: []int64{1, 1}, Seller: seller},
+		{StoreID: store, Kind: "return", Seller: seller},
+		{StoreID: store, Kind: "return", IDs: []int64{1}},
+		{StoreID: store, Kind: "markdown", IDs: []int64{1}, Seller: seller},
+		{StoreID: "x", Kind: "return", IDs: []int64{1}, Seller: seller},
+		{StoreID: store, Kind: "writeoff", IDs: []int64{5}, Document: strings.Repeat("я", 101)},
+	} {
+		if err := s.Send(ctx, bad, 1); !errors.Is(err, services.ErrInvalid) {
+			t.Fatalf("%d: %v", i, err)
+		}
+	}
+	for _, ids := range [][]int64{{1, 4}, {5}} {
+		if err := s.Send(ctx, models.GoodsSend{StoreID: store, Kind: "return", IDs: ids, Seller: seller}, 1); !errors.Is(err, services.ErrConflict) {
+			t.Fatal(ids, err)
+		}
+	}
+	// The lines of a product are joined: the caviar of two batches is one line of 3 with its 3 marks.
+	if err := s.Send(ctx, in, 9); err != nil {
+		t.Fatal(err)
+	}
+	r := st.sent
+	if r.Manager != 9 || r.Seller.String() != seller || r.Status != models.ReturnNew || len(r.Items) != 2 ||
+		r.Items[0].ProductID.String() != caviar || r.Items[0].Amount != 3 || len(r.Items[0].Marks) != 3 || r.Items[0].Line != 1 ||
+		r.Items[1].Amount != 0.5 || r.Items[1].Line != 2 || st.message.Handler != "return_request" || !strings.Contains(string(st.message.Payload), r.ID.String()) {
+		t.Fatalf("sent: %+v %s", r, st.message.Payload)
+	}
+	if err := s.Send(ctx, models.GoodsSend{StoreID: store, Kind: "writeoff", IDs: []int64{5}, Document: " АКТ-17 "}, 1); err != nil || st.document != "АКТ-17" {
+		t.Fatal(err, st.document)
+	}
+}
+
+func TestWithdraw(t *testing.T) {
+	st := &stub{}
+	s := New(st, nil, "UTC")
+	if err := s.Withdraw(context.Background(), 0, 1); !errors.Is(err, services.ErrInvalid) {
+		t.Fatal(err)
+	}
+	if err := s.Withdraw(context.Background(), 7, 1); err != nil || st.withdrawn != 7 {
+		t.Fatal(err, st.withdrawn)
 	}
 
 }

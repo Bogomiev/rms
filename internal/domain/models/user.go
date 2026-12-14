@@ -15,6 +15,8 @@ type User struct {
 	UserToken         string
 	Password          string
 	IsAdmin           bool
+	// OwnerID: the owner (franchise) the user manages in «АРМ УФ».
+	OwnerID *int64
 }
 
 type UserDetails struct {

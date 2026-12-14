@@ -139,17 +139,120 @@ func TestMarkdowns(t *testing.T) {
 	}
 
 	// The store sees active positions and those finished today; older ones drop out.
-	list, err := s.Markdowns(ctx, store, tz)
+	list, err := s.Markdowns(ctx, store, "markdown", tz)
 	if err != nil || len(list) != 3 {
 		t.Fatalf("store list: %+v %v", list, err)
 	}
 	if _, err = s.db.Exec("UPDATE markdowns SET status_at=status_at - interval '2 days' WHERE id=$1", first); err != nil {
 		t.Fatal(err)
 	}
-	if list, _ = s.Markdowns(ctx, store, tz); len(list) != 2 || list[1].ID != again {
+	if list, _ = s.Markdowns(ctx, store, "markdown", tz); len(list) != 2 || list[1].ID != again {
 		t.Fatalf("yesterday's finished position listed: %+v", list)
 	}
-	if list, _ = s.Markdowns(ctx, other, tz); len(list) != 1 || list[0].ID != third || list[0].Status != "approved" {
+	if list, _ = s.Markdowns(ctx, other, "markdown", tz); len(list) != 1 || list[0].ID != third || list[0].Status != "approved" {
 		t.Fatalf("other store: %+v", list)
+	}
+}
+
+// A batch is a product with both its dates; the store withdraws a request waiting for approval; a marked product comes
+// with a marking code per unit, a code is in one active request at a time.
+func TestMarkdownBatchesWithdrawAndMarks(t *testing.T) {
+	s := authTestStorage(t)
+	ctx := context.Background()
+	const tz = "UTC"
+	const store, plain, marked = "00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-0000000000a1", "00000000-0000-0000-0000-0000000000a3"
+	if _, err := s.db.Exec(`INSERT INTO stores(id,code,name,address) VALUES($1,'001','Первая','')`, store); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO products(id,code,name,parent_id,marking_type,is_weight) VALUES($1,'ЦБ-1','Форель х/к','00000000-0000-0000-0000-000000000000','БезОсобенностейУчета',false),
+ ($2,'ЦБ-3','Икра 140г','00000000-0000-0000-0000-000000000000','Икра',false)`, plain, marked); err != nil {
+		t.Fatal(err)
+	}
+	var seller int64
+	if err := s.db.QueryRowContext(ctx, "INSERT INTO users(name,user_token,password) VALUES('Соколов','seller','x') RETURNING id").Scan(&seller); err != nil {
+		t.Fatal(err)
+	}
+	today := time.Now().UTC()
+	day := func(n int) string { return today.AddDate(0, 0, n).Format("2006-01-02") }
+	batch := models.MarkdownInput{StoreID: store, ProductID: plain, Quantity: 2, Produced: day(-12), Expires: day(3)}
+	first, err := s.AddMarkdown(ctx, batch, seller, tz)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The same production date with another expiry date is another batch; both dates the same — a conflict.
+	other := batch
+	other.Expires = day(5)
+	if _, err = s.AddMarkdown(ctx, other, seller, tz); err != nil {
+		t.Fatalf("another expiry date: %v", err)
+	}
+	if _, err = s.AddMarkdown(ctx, batch, seller, tz); !errors.Is(err, storage.ErrConflict) {
+		t.Fatalf("the same batch: %v", err)
+	}
+
+	// The store withdraws a pending request: nobody approves it, the batch may be sent again; twice is a conflict.
+	if err = s.WithdrawMarkdown(ctx, first, seller, tz); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.WithdrawMarkdown(ctx, first, seller, tz); !errors.Is(err, storage.ErrConflict) {
+		t.Fatalf("withdrawn twice: %v", err)
+	}
+	if _, err = s.db.Exec("UPDATE markdowns SET status_at=status_at - interval '21 minutes' WHERE id=$1", first); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := s.ApproveDueMarkdowns(ctx, 20*time.Minute, 30, tz); n != 0 {
+		t.Fatalf("a withdrawn request approved: %d", n)
+	}
+	m, _ := s.Markdown(ctx, first, tz)
+	if m.Status != "cancelled" || m.StatusBy != "Соколов" || m.Marked || len(m.Marks) != 0 {
+		t.Fatalf("withdrawn: %+v", m)
+	}
+	if list, _ := s.Markdowns(ctx, store, "markdown", tz); len(list) != 2 {
+		t.Fatalf("the store sees the withdrawn request today: %+v", list)
+	}
+	if _, err = s.AddMarkdown(ctx, batch, seller, tz); err != nil {
+		t.Fatalf("a withdrawn batch sent again: %v", err)
+	}
+	approved, err := s.AddMarkdown(ctx, models.MarkdownInput{StoreID: store, ProductID: plain, Quantity: 1, Produced: day(-20), Expires: day(1)}, seller, tz)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.DecideGoodsRequest(ctx, approved, true, func() *int { v := 20; return &v }(), "", seller, tz); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.WithdrawMarkdown(ctx, approved, seller, tz); !errors.Is(err, storage.ErrConflict) {
+		t.Fatalf("an approved request withdrawn: %v", err)
+	}
+
+	// Marks: a marked product needs one per unit, another product none.
+	const a, b, c = "(01)04607012345678(21)aaa(93)x", "(01)04607012345678(21)bbb(93)x", "(01)04607012345678(21)ccc(93)x"
+	caviar := models.MarkdownInput{StoreID: store, ProductID: marked, Quantity: 2, Produced: day(-30), Expires: day(10)}
+	for i, in := range []models.MarkdownInput{caviar, func() models.MarkdownInput { v := caviar; v.Marks = []string{a}; return v }(),
+		func() models.MarkdownInput { v := batch; v.Expires, v.Quantity, v.Marks = day(7), 1, []string{a}; return v }()} {
+		if _, err = s.AddMarkdown(ctx, in, seller, tz); !errors.Is(err, storage.ErrInvalid) {
+			t.Fatalf("marks %d: %v", i, err)
+		}
+	}
+	caviar.Marks = []string{b, a}
+	withMarks, err := s.AddMarkdown(ctx, caviar, seller, tz)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, _ = s.Markdown(ctx, withMarks, tz); !m.Marked || len(m.Marks) != 2 || m.Marks[0] != a || m.Marks[1] != b {
+		t.Fatalf("marks kept: %+v", m)
+	}
+	// A code of an active request is a conflict in another batch; after the request is withdrawn it is free.
+	another := models.MarkdownInput{StoreID: store, ProductID: marked, Quantity: 2, Produced: day(-29), Expires: day(10), Marks: []string{a, c}}
+	if _, err = s.AddMarkdown(ctx, another, seller, tz); !errors.Is(err, storage.ErrConflict) {
+		t.Fatalf("a code in two requests: %v", err)
+	}
+	if err = s.WithdrawMarkdown(ctx, withMarks, seller, tz); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.AddMarkdown(ctx, another, seller, tz); err != nil {
+		t.Fatalf("a code of a withdrawn request: %v", err)
+	}
+	var history int
+	if err = s.db.QueryRow("SELECT count(*) FROM markdown_history WHERE markdown_id=$1 AND status='cancelled'", first).Scan(&history); err != nil || history != 1 {
+		t.Fatalf("history: %d %v", history, err)
 	}
 }

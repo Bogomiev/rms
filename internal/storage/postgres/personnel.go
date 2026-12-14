@@ -209,7 +209,7 @@ func (s *Storage) DeletePosition(ctx context.Context, id int64) error {
 }
 func (s *Storage) UserByID(ctx context.Context, id int64) (models.UserDetails, error) {
 	var v models.UserDetails
-	err := s.db.QueryRowContext(ctx, "SELECT u.id,u.name,u.user_token,u.is_admin,u.position,COALESCE(NULLIF(p.title,''),p.name),COALESCE(p.seller_selection_available,FALSE),COALESCE(p.store_selection_available,FALSE),COALESCE(p.store_selection_required,FALSE),u.login_blocked_until FROM users u LEFT JOIN positions p ON p.id=u.position WHERE u.id=$1", id).Scan(&v.ID, &v.Name, &v.UserToken, &v.IsAdmin, &v.Position, &v.PositionName, &v.SellerSelectionAvailable, &v.StoreSelectionAvailable, &v.StoreSelectionRequired, &v.LoginBlockedUntil)
+	err := s.db.QueryRowContext(ctx, "SELECT u.id,u.name,u.user_token,u.is_admin,u.position,COALESCE(NULLIF(p.title,''),p.name),COALESCE(p.seller_selection_available,FALSE),COALESCE(p.store_selection_available,FALSE),COALESCE(p.store_selection_required,FALSE),u.login_blocked_until,u.owner_id FROM users u LEFT JOIN positions p ON p.id=u.position WHERE u.id=$1", id).Scan(&v.ID, &v.Name, &v.UserToken, &v.IsAdmin, &v.Position, &v.PositionName, &v.SellerSelectionAvailable, &v.StoreSelectionAvailable, &v.StoreSelectionRequired, &v.LoginBlockedUntil, &v.OwnerID)
 	if err != nil {
 		return v, personnelError(err)
 	}
@@ -226,7 +226,7 @@ func (s *Storage) AddUserWithPosition(ctx context.Context, in models.UserInput) 
 		return 0, err
 	}
 	var id int64
-	err = s.db.QueryRowContext(ctx, "INSERT INTO users(name,user_token,password,is_admin,position,login_blocked_until) VALUES($1,$2,$3,$4,$5,$6) RETURNING id", in.Name, in.UserToken, in.Password, in.IsAdmin, in.Position, in.LoginBlockedUntil).Scan(&id)
+	err = s.db.QueryRowContext(ctx, "INSERT INTO users(name,user_token,password,is_admin,position,login_blocked_until,owner_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id", in.Name, in.UserToken, in.Password, in.IsAdmin, in.Position, in.LoginBlockedUntil, in.OwnerID).Scan(&id)
 	return id, personnelError(err)
 }
 func (s *Storage) SaveUser(ctx context.Context, id int64, in models.UserInput) error {
@@ -235,7 +235,7 @@ func (s *Storage) SaveUser(ctx context.Context, id int64, in models.UserInput) e
 	if err != nil {
 		return err
 	}
-	return affected(s.db.ExecContext(ctx, "UPDATE users SET name=$2,user_token=$3,password=CASE WHEN $4='' THEN password ELSE $4 END,is_admin=$5,position=$6,login_blocked_until=$7,updated_at=NOW() WHERE id=$1", id, in.Name, in.UserToken, in.Password, in.IsAdmin, in.Position, in.LoginBlockedUntil))
+	return affected(s.db.ExecContext(ctx, "UPDATE users SET name=$2,user_token=$3,password=CASE WHEN $4='' THEN password ELSE $4 END,is_admin=$5,position=$6,login_blocked_until=$7,owner_id=$8,updated_at=NOW() WHERE id=$1", id, in.Name, in.UserToken, in.Password, in.IsAdmin, in.Position, in.LoginBlockedUntil, in.OwnerID))
 }
 func (s *Storage) DeleteUser(ctx context.Context, id int64) error {
 	return affected(s.db.ExecContext(ctx, "DELETE FROM users WHERE id=$1", id))
@@ -258,4 +258,19 @@ func (s *Storage) normalizeUserPosition(ctx context.Context, in models.UserInput
 		in.IsAdmin = name == "admin"
 	}
 	return in, nil
+}
+
+// UserOwner is the owner (franchise) the user manages in «АРМ УФ» with its name; 0 — none given.
+func (s *Storage) UserOwner(ctx context.Context, user int64) (int64, string, error) {
+	var id int64
+	var name string
+	err := s.db.QueryRowContext(ctx, "SELECT COALESCE(o.id,0),COALESCE(o.name,'') FROM users u LEFT JOIN store_owners o ON o.id=u.owner_id WHERE u.id=$1", user).Scan(&id, &name)
+	return id, name, personnelError(err)
+}
+
+// StoreOwner is the owner of a store (0 — none).
+func (s *Storage) StoreOwner(ctx context.Context, store string) (int64, error) {
+	var id int64
+	err := s.db.QueryRowContext(ctx, "SELECT COALESCE(owner_id,0) FROM stores WHERE id=$1::uuid", store).Scan(&id)
+	return id, personnelError(err)
 }
