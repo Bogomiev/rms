@@ -53,6 +53,12 @@ type StoreMonitorStore struct {
 // The store of the monitoring also has (the stores directory): Status — on or opening, Region and TU — the names of
 // its region and territorial manager, Opens/Closes — its hours on the day ("" — not set; a special day overrides),
 // DayOff — a day off, Special — the reason of a special day; FirstReceipt — the time of the first receipt of the day.
+// FranchiseOwner: an owner that is a franchise (the choice of «АРМ УФ» for a user without an owner given).
+type FranchiseOwner struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
 // The card of the store: StatusDate — the date of its status, Format, Owner with LegalEntity and Franchise, Hours — the
 // usual hours of the week (nil — not set), SpecialDays — the special days from the day shown on.
 
@@ -63,6 +69,19 @@ type StoreHoursSales struct {
 	Date    string      `json:"date"`
 	Hours   []HourSales `json:"hours"`
 }
+// StoreDaysSales is the plan and the sales by channel of each day (day 1 first) of the current month of a store;
+// Current is today, Plan is nil without a plan.
+type StoreDaysSales struct {
+	StoreID string    `json:"store_id"`
+	Year    int       `json:"year"`
+	Month   int       `json:"month"`
+	Days    int       `json:"days"`
+	Current string    `json:"current"`
+	Plan    []float64 `json:"plan"`
+	Retail  []float64 `json:"retail"`
+	Ecom    []float64 `json:"ecom"`
+}
+
 type HourSales struct {
 	Hour  int     `json:"hour"`
 	Fact  float64 `json:"fact"`

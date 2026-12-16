@@ -10,6 +10,9 @@ const (
 	TaskServiceStoppers       = "stoppers"
 )
 
+// TaskServices are the services a task type may have.
+var TaskServices = map[string]bool{TaskServiceCashCollection: true, TaskServicePricePrint: true, TaskServiceWithoutService: true, TaskServiceStoppers: true}
+
 // TaskFilter contains the indexed filters supported by the task API.
 type TaskFilter struct {
 	Limit, Offset              int

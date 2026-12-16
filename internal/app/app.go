@@ -9,6 +9,7 @@ import (
 
 	httpapp "rms/internal/app/http"
 	"rms/internal/config"
+	"rms/internal/lib/pinbox"
 	"rms/internal/scheduler"
 	"rms/internal/services/auth"
 	"rms/internal/services/equipmenttype"
@@ -70,7 +71,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	authService := auth.New(auth.Config{
 		TokenTTL: cfg.TokenTTL, RefreshTokenTTL: cfg.RefreshTokenTTL, MaxLoginAttempts: cfg.MaxLoginAttempts, LoginBlockDuration: cfg.LoginBlockDuration,
 	}, auth.Dependencies{Logger: log, Users: db, Sessions: db, Tokens: tokens})
-	userService := user.New(log, db)
+	userService := user.New(log, db).WithPins(pinbox.New(cfg.SigningKey))
 	storeService := store.New(log, db)
 	productService := product.New(log, db)
 	oneCService, err := onec.New(cfg.OneC, storeService)

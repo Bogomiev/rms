@@ -66,7 +66,7 @@ const insertHierarchy = `INSERT INTO product_hierarchy (id, code, name, parent_i
 func (s *Storage) SaveGoods(ctx context.Context, goods models.Goods) error {
 	return s.changeHierarchy(ctx, func(tx *sql.Tx) error {
 		if len(goods.Hierarchy) > 0 {
-			data, err := json.Marshal(goods.Hierarchy)
+			data, err := json.Marshal(hierarchyNames(goods.Hierarchy))
 			if err != nil {
 				return err
 			}
@@ -77,6 +77,16 @@ func (s *Storage) SaveGoods(ctx context.Context, goods models.Goods) error {
 		}
 		return upsertProductBatches(ctx, tx, goods.Items)
 	})
+}
+
+// hierarchyNames is the groups with the names without the marks of 1C (models.ProductName).
+func hierarchyNames(groups []models.ProductHierarchy) []models.ProductHierarchy {
+	out := make([]models.ProductHierarchy, len(groups))
+	for i, g := range groups {
+		g.Name = models.ProductName(g.Name)
+		out[i] = g
+	}
+	return out
 }
 
 func (s *Storage) AddProductHierarchy(ctx context.Context, groups []models.ProductHierarchy) error {
@@ -93,7 +103,7 @@ func (s *Storage) writeHierarchy(ctx context.Context, groups []models.ProductHie
 	if len(groups) == 0 {
 		return nil
 	}
-	data, err := json.Marshal(groups)
+	data, err := json.Marshal(hierarchyNames(groups))
 	if err != nil {
 		return err
 	}

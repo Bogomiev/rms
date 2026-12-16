@@ -9,19 +9,38 @@ import (
 	"rms/internal/services"
 )
 
-// FranchiseService tells the owner (franchise) a user manages in «АРМ УФ» and the owner of a store.
+// FranchiseService tells the owner (franchise) a user manages in «АРМ УФ», the owner of a store and the franchises.
 type FranchiseService interface {
 	UserOwner(context.Context, int64) (int64, string, error)
 	StoreOwner(context.Context, string) (int64, error)
+	FranchiseOwners(context.Context) ([]models.FranchiseOwner, error)
 }
 
 func (h *Handler) ConfigureFranchise(s FranchiseService) { h.franchise = s }
 
-// franchiseMonitor is the monitoring of «АРМ ТУ» of the stores of the owner of the user (none when no owner is given).
+// franchiseMonitor is the monitoring of «АРМ ТУ» of the stores of the owner of the user; a user given the application
+// but no owner (0) sees the stores of every franchise and chooses the owner on the page.
 type franchiseMonitor struct {
 	models.StoreMonitor
 	FranchiseOwnerID int64  `json:"franchise_owner_id"`
 	FranchiseOwner   string `json:"franchise_owner"`
+}
+
+// franchiseSet is the set of the owners a user sees: the owner given, else every franchise.
+func (h *Handler) franchiseSet(w http.ResponseWriter, r *http.Request, owner int64) (map[int64]bool, bool) {
+	if owner != 0 {
+		return map[int64]bool{owner: true}, true
+	}
+	list, err := h.franchise.FranchiseOwners(r.Context())
+	if err != nil {
+		writeServiceError(w, r, err)
+		return nil, false
+	}
+	set := make(map[int64]bool, len(list))
+	for _, o := range list {
+		set[o.ID] = true
+	}
+	return set, true
 }
 
 // userOwner is the owner the signed-in user manages (0 — none given).
@@ -38,14 +57,19 @@ func (h *Handler) userOwner(w http.ResponseWriter, r *http.Request) (int64, stri
 	return owner, name, true
 }
 
-// franchiseStore lets the user see the store of the URL: a store of the owner the user manages (not found otherwise).
+// franchiseStore lets the user see the store of the URL: a store of the owner the user manages, or of any franchise
+// for a user without an owner given (not found otherwise).
 func (h *Handler) franchiseStore(w http.ResponseWriter, r *http.Request) bool {
 	owner, _, ok := h.userOwner(w, r)
 	if !ok {
 		return false
 	}
+	set, ok := h.franchiseSet(w, r, owner)
+	if !ok {
+		return false
+	}
 	store, err := h.franchise.StoreOwner(r.Context(), chi.URLParam(r, "id"))
-	if err == nil && (owner == 0 || store != owner) {
+	if err == nil && !set[store] {
 		err = services.ErrNotFound
 	}
 	if err != nil {
@@ -61,6 +85,10 @@ func (h *Handler) FranchiseStores(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	set, ok := h.franchiseSet(w, r, owner)
+	if !ok {
+		return
+	}
 	out := franchiseMonitor{FranchiseOwnerID: owner, FranchiseOwner: name}
 	v, err := h.salesPlans.StoreMonitor(r.Context(), r.URL.Query().Get("day"))
 	if err != nil {
@@ -70,7 +98,7 @@ func (h *Handler) FranchiseStores(w http.ResponseWriter, r *http.Request) {
 	out.StoreMonitor = v
 	out.Stores = []models.StoreMonitorStore{}
 	for _, s := range v.Stores {
-		if owner != 0 && s.OwnerID == owner {
+		if set[s.OwnerID] {
 			out.Stores = append(out.Stores, s)
 		}
 	}
@@ -81,6 +109,13 @@ func (h *Handler) FranchiseStores(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) FranchiseStoreHours(w http.ResponseWriter, r *http.Request) {
 	if h.franchiseStore(w, r) {
 		h.StoreHours(w, r)
+	}
+}
+
+// FranchiseStoreDays is the sales of a store of the owner by day, as StoreDays.
+func (h *Handler) FranchiseStoreDays(w http.ResponseWriter, r *http.Request) {
+	if h.franchiseStore(w, r) {
+		h.StoreDays(w, r)
 	}
 }
 

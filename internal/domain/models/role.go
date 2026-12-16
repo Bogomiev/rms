@@ -58,6 +58,14 @@ type UserInput struct {
 	Position          *int64     `json:"position"`
 	// OwnerID: the owner (franchise) the user manages in «АРМ УФ».
 	OwnerID *int64 `json:"owner_id"`
+	// PinSecret: the new PIN sealed for the administration (set by the service with the hash).
+	PinSecret string `json:"-"`
+}
+
+// UserCredentials: a new token and PIN of a user to hand over.
+type UserCredentials struct {
+	UserToken string `json:"user_token"`
+	PIN       string `json:"pin"`
 }
 type PositionInput struct {
 	SellerSelectionAvailable bool `json:"seller_selection_available"`

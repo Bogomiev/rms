@@ -156,6 +156,10 @@ func TestEditAndRead(t *testing.T) {
 	}
 }
 
+func (s *stub) StoreDaysSales(_ context.Context, store, _ string) (models.StoreDaysSales, error) {
+	return models.StoreDaysSales{StoreID: store}, nil
+}
+
 func (s *stub) StoreHoursSales(_ context.Context, store, day string) (models.StoreHoursSales, error) {
 	return models.StoreHoursSales{StoreID: store, Date: day}, nil
 }

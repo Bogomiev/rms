@@ -24,6 +24,7 @@ type SalesPlanService interface {
 	Weekdays(context.Context) (models.SalesWeekdays, error)
 	StoreMonitor(context.Context, string) (models.StoreMonitor, error)
 	StoreHours(context.Context, string, string) (models.StoreHoursSales, error)
+	StoreDays(context.Context, string) (models.StoreDaysSales, error)
 	Rating(context.Context, string) (models.SalesRating, error)
 }
 
@@ -176,6 +177,16 @@ func (h *Handler) StoreMonitor(w http.ResponseWriter, r *http.Request) {
 // StoreHours is the sales of a store by hour (?day=today, the default, or yesterday) against its usual hours.
 func (h *Handler) StoreHours(w http.ResponseWriter, r *http.Request) {
 	v, err := h.salesPlans.StoreHours(r.Context(), chi.URLParam(r, "id"), r.URL.Query().Get("day"))
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	resourceResponse(w, r, v)
+}
+
+// StoreDays is the plan and the sales of a store by day of the current month.
+func (h *Handler) StoreDays(w http.ResponseWriter, r *http.Request) {
+	v, err := h.salesPlans.StoreDays(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		writeServiceError(w, r, err)
 		return
