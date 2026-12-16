@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/render"
 	"net/http"
@@ -17,7 +18,7 @@ type UserManagementService interface {
 	SaveUser(context.Context, int64, models.UserInput) error
 	DeleteUser(context.Context, int64) error
 	UserPIN(context.Context, int64) (string, error)
-	RegenerateCredentials(context.Context, int64) (models.UserCredentials, error)
+	RegenerateCredentials(context.Context, int64, bool, bool) (models.UserCredentials, error)
 }
 
 func resourceID(w http.ResponseWriter, r *http.Request) (int64, bool) {
@@ -75,6 +76,7 @@ func (h *Handler) SaveUser(w http.ResponseWriter, r *http.Request) {
 	}
 	h.UserByID(w, r)
 }
+
 // UserPIN shows the PIN of a user to the administration ("" — unknown).
 func (h *Handler) UserPIN(w http.ResponseWriter, r *http.Request) {
 	id, ok := resourceID(w, r)
@@ -92,13 +94,25 @@ func (h *Handler) UserPIN(w http.ResponseWriter, r *http.Request) {
 	}{pin})
 }
 
-// RegenerateCredentials gives a user a new token and PIN and returns them to hand over.
+// RegenerateCredentials gives a user a new token ({"token":true}) or PIN ({"pin":true}) — both without a body — and
+// returns the token and the PIN to hand over.
 func (h *Handler) RegenerateCredentials(w http.ResponseWriter, r *http.Request) {
 	id, ok := resourceID(w, r)
 	if !ok {
 		return
 	}
-	v, e := h.userService.RegenerateCredentials(r.Context(), id)
+	in := struct {
+		Token bool `json:"token"`
+		PIN   bool `json:"pin"`
+	}{true, true}
+	if r.ContentLength != 0 {
+		in.Token, in.PIN = false, false
+		if e := json.NewDecoder(r.Body).Decode(&in); e != nil {
+			writeServiceError(w, r, services.ErrInvalid)
+			return
+		}
+	}
+	v, e := h.userService.RegenerateCredentials(r.Context(), id, in.Token, in.PIN)
 	if e != nil {
 		writeServiceError(w, r, e)
 		return

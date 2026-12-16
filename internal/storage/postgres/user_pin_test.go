@@ -45,9 +45,22 @@ func TestUserPIN(t *testing.T) {
 	if pin, _ := svc.UserPIN(ctx, id); pin != "55555" {
 		t.Fatal("new PIN", pin)
 	}
-	c, err := svc.RegenerateCredentials(ctx, id)
+	c, err := svc.RegenerateCredentials(ctx, id, true, true)
 	if err != nil || len(c.UserToken) != 32 || len(c.PIN) != 5 {
 		t.Fatal(c, err)
+	}
+	// Only the PIN: the token stays and is returned with the new PIN; only the token: the PIN stays.
+	p, err := svc.RegenerateCredentials(ctx, id, false, true)
+	if err != nil || p.UserToken != c.UserToken || len(p.PIN) != 5 {
+		t.Fatal("new PIN", p, err)
+	}
+	k, err := svc.RegenerateCredentials(ctx, id, true, false)
+	if err != nil || k.PIN != p.PIN || len(k.UserToken) != 32 || k.UserToken == c.UserToken {
+		t.Fatal("new token", k, err)
+	}
+	c = k
+	if _, err = svc.RegenerateCredentials(ctx, id, false, false); err == nil {
+		t.Fatal("regenerated nothing")
 	}
 	if pin, _ := svc.UserPIN(ctx, id); pin != c.PIN {
 		t.Fatal("regenerated PIN", pin, c.PIN)
@@ -62,7 +75,7 @@ func TestUserPIN(t *testing.T) {
 	if _, err = s.UserPinSecret(ctx, 1<<40); !errors.Is(err, storage.ErrNotFound) {
 		t.Fatal(err)
 	}
-	if _, err = svc.RegenerateCredentials(ctx, 1<<40); err == nil {
+	if _, err = svc.RegenerateCredentials(ctx, 1<<40, true, true); err == nil {
 		t.Fatal("regenerated a missing user")
 	}
 }

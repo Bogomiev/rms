@@ -248,9 +248,11 @@ func (s *Storage) UserPinSecret(ctx context.Context, id int64) (string, error) {
 	return v.String, err
 }
 
-// SetUserCredentials replaces the token and the PIN of a user (the failed logins are forgotten).
+// SetUserCredentials replaces the token and (or) the PIN of a user — "" keeps it (the failed logins are forgotten).
 func (s *Storage) SetUserCredentials(ctx context.Context, id int64, token, hash, secret string) error {
-	return personnelError(affected(s.db.ExecContext(ctx, "UPDATE users SET user_token=$2,password=$3,pin_secret=NULLIF($4,''),login_failures=0,updated_at=NOW() WHERE id=$1", id, token, hash, secret)))
+	return personnelError(affected(s.db.ExecContext(ctx, `UPDATE users SET user_token=COALESCE(NULLIF($2,''),user_token),
+ password=COALESCE(NULLIF($3,''),password), pin_secret=CASE WHEN $3='' THEN pin_secret ELSE NULLIF($4,'') END,
+ login_failures=0, updated_at=NOW() WHERE id=$1`, id, token, hash, secret)))
 }
 func (s *Storage) DeleteUser(ctx context.Context, id int64) error {
 	return affected(s.db.ExecContext(ctx, "DELETE FROM users WHERE id=$1", id))

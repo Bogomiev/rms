@@ -66,6 +66,7 @@ func (s *User) SaveUser(ctx context.Context, id int64, in models.UserInput) erro
 	}
 	return services.PersonnelError(s.usrStorage.SaveUser(ctx, id, in))
 }
+
 // UserPIN returns the PIN of a user set by the administration; "" — unknown (set before the PINs were kept).
 func (s *User) UserPIN(ctx context.Context, id int64) (string, error) {
 	if id <= 0 {
@@ -82,31 +83,47 @@ func (s *User) UserPIN(ctx context.Context, id int64) (string, error) {
 	return pin, nil
 }
 
-// RegenerateCredentials gives a user a new random token and PIN: the old link and PIN stop working.
-func (s *User) RegenerateCredentials(ctx context.Context, id int64) (models.UserCredentials, error) {
-	if id <= 0 {
+// RegenerateCredentials gives a user a new random token and (or) PIN: the old link or PIN stops working. It returns
+// the token and the PIN the user has now, to hand over (the PIN is "" when it is unknown and not regenerated).
+func (s *User) RegenerateCredentials(ctx context.Context, id int64, newToken, newPIN bool) (models.UserCredentials, error) {
+	if id <= 0 || !newToken && !newPIN {
 		return models.UserCredentials{}, services.ErrInvalid
 	}
-	token, e := pinbox.NewToken()
-	if e != nil {
-		return models.UserCredentials{}, e
+	var out models.UserCredentials
+	var hash, sealed string
+	var e error
+	if newToken {
+		if out.UserToken, e = pinbox.NewToken(); e != nil {
+			return out, e
+		}
 	}
-	pin, e := pinbox.NewPIN(validation.PINLength)
-	if e != nil {
-		return models.UserCredentials{}, e
+	if newPIN {
+		if out.PIN, e = pinbox.NewPIN(validation.PINLength); e != nil {
+			return out, e
+		}
+		if hash, e = lib.HashPassword(out.PIN); e != nil {
+			return out, e
+		}
+		if sealed, e = s.pins.Seal(out.PIN); e != nil {
+			return out, e
+		}
 	}
-	hash, e := lib.HashPassword(pin)
-	if e != nil {
-		return models.UserCredentials{}, e
-	}
-	sealed, e := s.pins.Seal(pin)
-	if e != nil {
-		return models.UserCredentials{}, e
-	}
-	if e = s.usrStorage.SetUserCredentials(ctx, id, token, hash, sealed); e != nil {
+	if e = s.usrStorage.SetUserCredentials(ctx, id, out.UserToken, hash, sealed); e != nil {
 		return models.UserCredentials{}, services.PersonnelError(e)
 	}
-	return models.UserCredentials{UserToken: token, PIN: pin}, nil
+	if !newToken {
+		u, e := s.usrStorage.UserByID(ctx, id)
+		if e != nil {
+			return models.UserCredentials{}, services.PersonnelError(e)
+		}
+		out.UserToken = u.UserToken
+	}
+	if !newPIN {
+		if out.PIN, e = s.UserPIN(ctx, id); e != nil {
+			return models.UserCredentials{}, e
+		}
+	}
+	return out, nil
 }
 func (s *User) DeleteUser(ctx context.Context, id int64) error {
 	if id <= 0 {
