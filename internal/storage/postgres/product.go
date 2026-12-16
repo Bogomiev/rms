@@ -69,11 +69,13 @@ func (s *Storage) writeProduct(ctx context.Context, v *models.Product, update bo
 	if err != nil {
 		return nil, err
 	}
-	query := `INSERT INTO products (id,code,name,parent_id,marked,marking_type,is_weight,is_thermal_mode,images) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`
+	query := `INSERT INTO products (id,code,name,parent_id,marked,marking_type,is_weight,is_thermal_mode,images,archived) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`
 	if update {
-		query = `UPDATE products SET code=$2,name=$3,parent_id=$4,marked=$5,marking_type=$6,is_weight=$7,is_thermal_mode=$8,images=$9,updated_at=NOW() WHERE id=$1`
+		query = `UPDATE products SET code=$2,name=$3,parent_id=$4,marked=$5,marking_type=$6,is_weight=$7,is_thermal_mode=$8,images=$9,archived=$10,updated_at=NOW() WHERE id=$1`
 	}
-	result, err := tx.ExecContext(ctx, query, v.ID, v.Code, v.Name, v.ParentID, v.Marked, v.MarkingType, v.IsWeight, v.IsThermalMode, images)
+	archived := models.ProductArchived(v.Name)
+	v.Name = models.ProductName(v.Name)
+	result, err := tx.ExecContext(ctx, query, v.ID, v.Code, v.Name, v.ParentID, v.Marked, v.MarkingType, v.IsWeight, v.IsThermalMode, images, archived)
 	if err != nil {
 		return nil, err
 	}
@@ -212,23 +214,23 @@ func upsertProductBatches(ctx context.Context, tx *sql.Tx, products []models.Pro
 
 func upsertProductBatch(ctx context.Context, tx *sql.Tx, products []models.Product) error {
 	values := make([]string, 0, len(products))
-	args := make([]any, 0, len(products)*9)
+	args := make([]any, 0, len(products)*10)
 	for _, v := range products {
 		images, err := productImages(v.Images)
 		if err != nil {
 			return err
 		}
 		n := len(args)
-		values = append(values, fmt.Sprintf("($%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d)", n+1, n+2, n+3, n+4, n+5, n+6, n+7, n+8, n+9))
-		args = append(args, v.ID, v.Code, v.Name, v.ParentID, v.Marked, v.MarkingType, v.IsWeight, v.IsThermalMode, images)
+		values = append(values, fmt.Sprintf("($%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d)", n+1, n+2, n+3, n+4, n+5, n+6, n+7, n+8, n+9, n+10))
+		args = append(args, v.ID, v.Code, models.ProductName(v.Name), v.ParentID, v.Marked, v.MarkingType, v.IsWeight, v.IsThermalMode, images, models.ProductArchived(v.Name))
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO products
- (id,code,name,parent_id,marked,marking_type,is_weight,is_thermal_mode,images)
+ (id,code,name,parent_id,marked,marking_type,is_weight,is_thermal_mode,images,archived)
  VALUES `+strings.Join(values, ",")+`
  ON CONFLICT (id) DO UPDATE SET
  code=EXCLUDED.code,name=EXCLUDED.name,parent_id=EXCLUDED.parent_id,marked=EXCLUDED.marked,marking_type=EXCLUDED.marking_type,
  is_weight=EXCLUDED.is_weight,is_thermal_mode=EXCLUDED.is_thermal_mode,images=EXCLUDED.images,
- updated_at=NOW()`, args...)
+ archived=EXCLUDED.archived,updated_at=NOW()`, args...)
 	if err != nil {
 		return err
 	}

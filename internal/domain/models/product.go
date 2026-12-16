@@ -1,10 +1,27 @@
 package models
 
 import (
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 )
+
+// ProductName drops the marks «$» 1C puts before the names of some products and groups (with the spaces around them).
+func ProductName(name string) string {
+	trimmed := strings.TrimLeftFunc(name, unicode.IsSpace)
+	if !strings.HasPrefix(trimmed, "$") {
+		return name
+	}
+	return strings.TrimLeftFunc(strings.TrimLeft(trimmed, "$"), unicode.IsSpace)
+}
+
+// ProductArchived tells by the name 1C sends whether the product is out of the assortment: the name starts with $$$
+// or has $$$$ in it (Product.Archived; the name kept is without the marks).
+func ProductArchived(name string) bool {
+	return strings.HasPrefix(strings.TrimLeftFunc(name, unicode.IsSpace), "$$$") || strings.Contains(name, "$$$$")
+}
 
 type BarcodeInfo struct {
 	Barcode string  `json:"barcode" db:"barcode"`

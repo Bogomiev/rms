@@ -16,6 +16,8 @@ type UserManagementService interface {
 	AddUser(context.Context, models.UserInput) (int64, error)
 	SaveUser(context.Context, int64, models.UserInput) error
 	DeleteUser(context.Context, int64) error
+	UserPIN(context.Context, int64) (string, error)
+	RegenerateCredentials(context.Context, int64) (models.UserCredentials, error)
 }
 
 func resourceID(w http.ResponseWriter, r *http.Request) (int64, bool) {
@@ -72,6 +74,37 @@ func (h *Handler) SaveUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.UserByID(w, r)
+}
+// UserPIN shows the PIN of a user to the administration ("" — unknown).
+func (h *Handler) UserPIN(w http.ResponseWriter, r *http.Request) {
+	id, ok := resourceID(w, r)
+	if !ok {
+		return
+	}
+	pin, e := h.userService.UserPIN(r.Context(), id)
+	if e != nil {
+		writeServiceError(w, r, e)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	resourceResponse(w, r, struct {
+		PIN string `json:"pin"`
+	}{pin})
+}
+
+// RegenerateCredentials gives a user a new token and PIN and returns them to hand over.
+func (h *Handler) RegenerateCredentials(w http.ResponseWriter, r *http.Request) {
+	id, ok := resourceID(w, r)
+	if !ok {
+		return
+	}
+	v, e := h.userService.RegenerateCredentials(r.Context(), id)
+	if e != nil {
+		writeServiceError(w, r, e)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	resourceResponse(w, r, v)
 }
 func (h *Handler) DeleteUser(w http.ResponseWriter, r *http.Request) {
 	id, ok := resourceID(w, r)

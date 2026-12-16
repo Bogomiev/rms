@@ -43,6 +43,15 @@ func TestProductFlags(t *testing.T) {
 		return out
 	}
 	want := map[string][2]bool{"1": {true, true}, "2": {true, true}, "3": {false, false}, "4": {false, true}}
+	names, err := s.Products(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range names {
+		if p.Code == "1" && p.Name != "Икра осетровая" || p.Code == "4" && p.Name != "Кета" || p.Code == "2" && p.Name != "Горбуша $$$$ старая" {
+			t.Fatalf("name without the marks: %q", p.Name)
+		}
+	}
 	if got := flags(); len(got) != 4 || got["1"] != want["1"] || got["2"] != want["2"] || got["3"] != want["3"] || got["4"] != want["4"] {
 		t.Fatalf("flags: %v", got)
 	}

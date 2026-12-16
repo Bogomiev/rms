@@ -207,6 +207,8 @@ func New(cfg Config, deps Dependencies) *App {
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.AppAccess(models.AppTerritory)).Get("/sales/stores", handler.StoreMonitor)
 	// The sales of a store by hour (the store card of «АРМ ТУ»).
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.AppAccess(models.AppTerritory)).Get("/sales/stores/{id}/hours", handler.StoreHours)
+	// The sales of a store by day of the month (the store card of «АРМ ТУ» in the month).
+	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.AppAccess(models.AppTerritory)).Get("/sales/stores/{id}/days", handler.StoreDays)
 	// The card of a store in «АРМ ТУ» (the stores directory): read and changed by everyone given «АРМ ТУ».
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.AppAccess(models.AppTerritory)).Get("/sales/stores/{id}/card", handler.StoreCard)
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.AppAccess(models.AppTerritory)).Put("/sales/stores/{id}/card", handler.PatchStoreCard)
@@ -215,6 +217,7 @@ func New(cfg Config, deps Dependencies) *App {
 		r.Use(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.AppAccess(models.AppFranchise))
 		r.Get("/", handler.FranchiseStores)
 		r.Get("/{id}/hours", handler.FranchiseStoreHours)
+		r.Get("/{id}/days", handler.FranchiseStoreDays)
 		r.Get("/{id}/card", handler.FranchiseStoreCard)
 	})
 	// A seller of a store comes in or out (the site of the store; any signed-in user); the favourite stores of the user.
@@ -298,6 +301,9 @@ func New(cfg Config, deps Dependencies) *App {
 		r.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/{id}", handler.UserByID)
 		r.With(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth)).Put("/{id}", handler.SaveUser)
 		r.With(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth)).Delete("/{id}", handler.DeleteUser)
+		// The PIN of a user and a new token with a PIN — only for the administration.
+		r.With(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth)).Get("/{id}/pin", handler.UserPIN)
+		r.With(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth)).Post("/{id}/credentials", handler.RegenerateCredentials)
 	})
 
 	router.Route("/roles", func(r chi.Router) {

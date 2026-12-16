@@ -218,4 +218,15 @@ func TestStoreSales(t *testing.T) {
 	if empty, err := s.SalesPlanDays(ctx, 2001, 2, tz); err != nil || empty.Days != 28 || len(empty.Stores) != 0 {
 		t.Fatalf("empty month: %+v %v", empty, err)
 	}
+	// The month of one store (the store card): the same days, of that store only.
+	one, err := s.StoreDaysSales(ctx, store, tz)
+	if err != nil || one.StoreID != store || one.Days != days || one.Current != month.Current || len(one.Plan) != days || one.Plan[0] != m.Plan[0] || one.Retail[today.Day()-1] != 1500.5 || one.Ecom[today.Day()-1] != 800 {
+		t.Fatalf("days of the store: %+v %v", one, err)
+	}
+	if one, err = s.StoreDaysSales(ctx, other, tz); err != nil || one.Plan != nil || len(one.Retail) != days || one.Retail[today.Day()-1] != 9999 {
+		t.Fatalf("days of the other store: %+v %v", one, err)
+	}
+	if _, err = s.StoreDaysSales(ctx, "00000000-0000-0000-0000-0000000000ff", tz); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("days of an unknown store: %v", err)
+	}
 }

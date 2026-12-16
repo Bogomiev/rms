@@ -24,6 +24,13 @@ func TestFranchiseOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The franchises: a user without an owner sees and chooses them; an own owner is not among them.
+	if _, err = s.db.ExecContext(ctx, "INSERT INTO store_owners(name,franchise) VALUES('Своя сеть',false)"); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := s.FranchiseOwners(ctx); err != nil || len(list) != 1 || list[0].ID != owner || list[0].Name != "ИП Петров" {
+		t.Fatal(list, err)
+	}
 	if got, name, err := s.UserOwner(ctx, id); err != nil || got != owner || name != "ИП Петров" {
 		t.Fatal(got, name, err)
 	}

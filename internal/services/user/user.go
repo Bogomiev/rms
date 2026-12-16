@@ -11,12 +11,17 @@ import (
 	"rms/internal/domain/models"
 	sl "rms/internal/lib/logger/slog"
 	lib "rms/internal/lib/password"
+	"rms/internal/lib/pinbox"
 )
 
 type User struct {
 	log        *slog.Logger
 	usrStorage UserStorage
+	pins       *pinbox.Box
 }
+
+// WithPins keeps the PINs set by the administration sealed in the box, for it to see and hand them over.
+func (s *User) WithPins(b *pinbox.Box) *User { s.pins = b; return s }
 
 type UserStorage interface {
 	ManagementStorage

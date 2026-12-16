@@ -35,6 +35,7 @@ type Storage interface {
 	SalesWeekdays(context.Context, string) (models.SalesWeekdays, error)
 	StoreMonitor(context.Context, string, string) (models.StoreMonitor, error)
 	StoreHoursSales(context.Context, string, string) (models.StoreHoursSales, error)
+	StoreDaysSales(context.Context, string, string) (models.StoreDaysSales, error)
 	SalesMonthData(context.Context, string) (models.SalesMonthData, error)
 }
 
@@ -155,6 +156,15 @@ func (s *Service) StoreHours(ctx context.Context, store, day string) (models.Sto
 		now = now.AddDate(0, 0, -1)
 	}
 	v, err := s.storage.StoreHoursSales(ctx, store, now.Format(time.DateOnly))
+	return v, services.PersonnelError(err)
+}
+
+// StoreDays is the plan and the sales of each day of the current month of a store (the store card of «АРМ ТУ»).
+func (s *Service) StoreDays(ctx context.Context, store string) (models.StoreDaysSales, error) {
+	if !validStore(store) {
+		return models.StoreDaysSales{}, services.ErrInvalid
+	}
+	v, err := s.storage.StoreDaysSales(ctx, store, s.tz)
 	return v, services.PersonnelError(err)
 }
 

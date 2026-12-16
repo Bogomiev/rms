@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/lib/pq"
@@ -264,6 +265,41 @@ const ecomSale = `COALESCE(status,'') NOT ILIKE '%отмен%' AND COALESCE(stat
 // SalesPlanDays reads the stats of a month by day for the table of plans: for every store with a plan in force or
 // sales in the month, the plan of each day (as in the dashboard widget) and the sales of each day by channel.
 func (s *Storage) SalesPlanDays(ctx context.Context, year, month int, tz string) (models.SalesPlanDays, error) {
+	return s.salesPlanDays(ctx, year, month, tz, "")
+}
+
+// StoreDaysSales reads the plan and the sales of each day of the current month (the time of the stores) of a store.
+func (s *Storage) StoreDaysSales(ctx context.Context, store, tz string) (models.StoreDaysSales, error) {
+	out := models.StoreDaysSales{StoreID: store}
+	var exists bool
+	if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM stores WHERE id=$1::uuid)", store).Scan(&exists); err != nil {
+		return out, err
+	}
+	if !exists {
+		return out, storage.ErrNotFound
+	}
+	var now time.Time
+	if err := s.db.QueryRowContext(ctx, "SELECT "+salesNow("$1"), tz).Scan(&now); err != nil {
+		return out, err
+	}
+	v, err := s.salesPlanDays(ctx, now.Year(), int(now.Month()), tz, store)
+	if err != nil {
+		return out, err
+	}
+	out.Year, out.Month, out.Days, out.Current = v.Year, v.Month, v.Days, v.Current
+	out.Retail, out.Ecom = make([]float64, v.Days), make([]float64, v.Days)
+	if len(v.Stores) == 1 {
+		out.Plan, out.Retail, out.Ecom = v.Stores[0].Plan, v.Stores[0].Retail, v.Stores[0].Ecom
+	}
+	return out, nil
+}
+
+// salesPlanDays is SalesPlanDays of all the stores, or of the one given.
+func (s *Storage) salesPlanDays(ctx context.Context, year, month int, tz, store string) (models.SalesPlanDays, error) {
+	only, args := "", []any{}
+	if store != "" {
+		only, args = " AND store_id=$3::uuid", []any{store}
+	}
 	first := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
 	days := first.AddDate(0, 1, -1).Day()
 	out := models.SalesPlanDays{Year: year, Month: month, Days: days, Stores: []models.SalesPlanDayStore{}}
@@ -281,7 +317,7 @@ func (s *Storage) SalesPlanDays(ctx context.Context, year, month int, tz string)
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT p.store_id::text,p.amount,p.periods,d.weights,COALESCE(d.method,'') FROM sales_plans p
  LEFT JOIN sales_plan_days d ON d.year=p.year AND d.month=p.month AND d.store_id=p.store_id
- WHERE p.year=$1 AND p.month=$2 AND p.amount IS NOT NULL AND p.store_id NOT IN `+closedStoreIDs, year, month)
+ WHERE p.year=$1 AND p.month=$2 AND p.amount IS NOT NULL AND p.store_id NOT IN `+closedStoreIDs+strings.ReplaceAll(only, "store_id", "p.store_id"), append([]any{year, month}, args...)...)
 	if err != nil {
 		return out, err
 	}
@@ -312,11 +348,11 @@ func (s *Storage) SalesPlanDays(ctx context.Context, year, month int, tz string)
 		retail bool
 	}{
 		{`SELECT store_id::text,extract(day FROM date)::int,sum(amount)::float8 FROM receipts
- WHERE date>=$1::date AND date<$2::date AND store_id IS NOT NULL AND store_id NOT IN ` + closedStoreIDs + ` GROUP BY 1,2`, true},
+ WHERE date>=$1::date AND date<$2::date AND store_id IS NOT NULL AND store_id NOT IN ` + closedStoreIDs + only + ` GROUP BY 1,2`, true},
 		{`SELECT store_id::text,extract(day FROM delivery_date)::int,sum(amount)::float8 FROM ecom_orders
- WHERE delivery_date>=$1::date AND delivery_date<$2::date AND store_id IS NOT NULL AND store_id NOT IN ` + closedStoreIDs + ` AND ` + ecomSale + ` GROUP BY 1,2`, false},
+ WHERE delivery_date>=$1::date AND delivery_date<$2::date AND store_id IS NOT NULL AND store_id NOT IN ` + closedStoreIDs + only + ` AND ` + ecomSale + ` GROUP BY 1,2`, false},
 	} {
-		rows, err := s.db.QueryContext(ctx, q.sql, from, to)
+		rows, err := s.db.QueryContext(ctx, q.sql, append([]any{from, to}, args...)...)
 		if err != nil {
 			return out, err
 		}

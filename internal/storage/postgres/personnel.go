@@ -226,7 +226,7 @@ func (s *Storage) AddUserWithPosition(ctx context.Context, in models.UserInput) 
 		return 0, err
 	}
 	var id int64
-	err = s.db.QueryRowContext(ctx, "INSERT INTO users(name,user_token,password,is_admin,position,login_blocked_until,owner_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id", in.Name, in.UserToken, in.Password, in.IsAdmin, in.Position, in.LoginBlockedUntil, in.OwnerID).Scan(&id)
+	err = s.db.QueryRowContext(ctx, "INSERT INTO users(name,user_token,password,is_admin,position,login_blocked_until,owner_id,pin_secret) VALUES($1,$2,$3,$4,$5,$6,$7,NULLIF($8,'')) RETURNING id", in.Name, in.UserToken, in.Password, in.IsAdmin, in.Position, in.LoginBlockedUntil, in.OwnerID, in.PinSecret).Scan(&id)
 	return id, personnelError(err)
 }
 func (s *Storage) SaveUser(ctx context.Context, id int64, in models.UserInput) error {
@@ -235,7 +235,22 @@ func (s *Storage) SaveUser(ctx context.Context, id int64, in models.UserInput) e
 	if err != nil {
 		return err
 	}
-	return affected(s.db.ExecContext(ctx, "UPDATE users SET name=$2,user_token=$3,password=CASE WHEN $4='' THEN password ELSE $4 END,is_admin=$5,position=$6,login_blocked_until=$7,owner_id=$8,updated_at=NOW() WHERE id=$1", id, in.Name, in.UserToken, in.Password, in.IsAdmin, in.Position, in.LoginBlockedUntil, in.OwnerID))
+	return affected(s.db.ExecContext(ctx, "UPDATE users SET name=$2,user_token=$3,password=CASE WHEN $4='' THEN password ELSE $4 END,pin_secret=CASE WHEN $4='' THEN pin_secret ELSE NULLIF($9,'') END,is_admin=$5,position=$6,login_blocked_until=$7,owner_id=$8,updated_at=NOW() WHERE id=$1", id, in.Name, in.UserToken, in.Password, in.IsAdmin, in.Position, in.LoginBlockedUntil, in.OwnerID, in.PinSecret))
+}
+
+// UserPinSecret returns the sealed PIN of a user; "" — unknown.
+func (s *Storage) UserPinSecret(ctx context.Context, id int64) (string, error) {
+	var v sql.NullString
+	err := s.db.QueryRowContext(ctx, "SELECT pin_secret FROM users WHERE id=$1", id).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", storage.ErrNotFound
+	}
+	return v.String, err
+}
+
+// SetUserCredentials replaces the token and the PIN of a user (the failed logins are forgotten).
+func (s *Storage) SetUserCredentials(ctx context.Context, id int64, token, hash, secret string) error {
+	return personnelError(affected(s.db.ExecContext(ctx, "UPDATE users SET user_token=$2,password=$3,pin_secret=NULLIF($4,''),login_failures=0,updated_at=NOW() WHERE id=$1", id, token, hash, secret)))
 }
 func (s *Storage) DeleteUser(ctx context.Context, id int64) error {
 	return affected(s.db.ExecContext(ctx, "DELETE FROM users WHERE id=$1", id))
@@ -266,6 +281,24 @@ func (s *Storage) UserOwner(ctx context.Context, user int64) (int64, string, err
 	var name string
 	err := s.db.QueryRowContext(ctx, "SELECT COALESCE(o.id,0),COALESCE(o.name,'') FROM users u LEFT JOIN store_owners o ON o.id=u.owner_id WHERE u.id=$1", user).Scan(&id, &name)
 	return id, name, personnelError(err)
+}
+
+// FranchiseOwners are the owners that are franchises, by name.
+func (s *Storage) FranchiseOwners(ctx context.Context) ([]models.FranchiseOwner, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id,name FROM store_owners WHERE franchise ORDER BY name,id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []models.FranchiseOwner{}
+	for rows.Next() {
+		var v models.FranchiseOwner
+		if err = rows.Scan(&v.ID, &v.Name); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
 }
 
 // StoreOwner is the owner of a store (0 — none).
