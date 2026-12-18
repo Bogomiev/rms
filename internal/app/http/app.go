@@ -48,6 +48,7 @@ type Dependencies struct {
 	Units       hdlr.StoreEquipmentService
 	Markdowns   hdlr.MarkdownService
 	Requests    hdlr.GoodsRequestService
+	ShelfLife   hdlr.ShelfLifeService
 	Pricing     hdlr.PricingService
 	SalesPlans  hdlr.SalesPlanService
 	Territory   hdlr.TerritoryService
@@ -81,6 +82,7 @@ func New(cfg Config, deps Dependencies) *App {
 	handler.ConfigureStoreEquipment(deps.Units)
 	handler.ConfigureMarkdowns(deps.Markdowns)
 	handler.ConfigureGoodsRequests(deps.Requests)
+	handler.ConfigureShelfLife(deps.ShelfLife)
 	handler.ConfigurePricing(deps.Pricing)
 	handler.ConfigureSalesPlans(deps.SalesPlans)
 	handler.ConfigureTerritory(deps.Territory)
@@ -157,7 +159,7 @@ func New(cfg Config, deps Dependencies) *App {
 		r.Post("/", handler.CreateStorageGroup)
 		r.Get("/products", handler.StorageGroupProducts)
 		r.Put("/products", handler.SetProductsStorageGroup)
-		// The storage group by the product hierarchy of 1C.
+		// The storage group by the own product hierarchy (loaded in the administration).
 		r.Get("/hierarchy", handler.StorageHierarchy)
 		r.Put("/hierarchy", handler.SetHierarchyStorageGroup)
 		r.Put("/{id}", handler.SaveStorageGroup)
@@ -240,6 +242,19 @@ func New(cfg Config, deps Dependencies) *App {
 		// The return requests of the stores as they go to 1C (read only).
 		r.Get("/returns", handler.StoreReturns)
 		r.Get("/returns/{id}", handler.StoreReturn)
+	})
+	// «АРМ товароведа» → «Сроки годности»: the shelf life and the rules of the products, the schemes of the markdown,
+	// the classes of the shelf life and the store tasks «Контроль сроков годности».
+	router.Route("/shelf_life", func(r chi.Router) {
+		r.Use(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.AppAccess(models.AppMerchandiser))
+		r.Get("/", handler.ShelfLifeSetup)
+		r.Put("/settings", handler.SetShelfLifeSettings)
+		r.Post("/schemes", handler.SaveMarkdownScheme)
+		r.Put("/schemes/{id}", handler.SaveMarkdownScheme)
+		r.Delete("/schemes/{id}", handler.DeleteMarkdownScheme)
+		r.Put("/groups/{id}", handler.SetShelfLifeRule(true))
+		r.Put("/products/{id}", handler.SetShelfLifeRule(false))
+		r.Get("/tasks", handler.ShelfLifeTasks)
 	})
 	// «АРМ ценообразователя»: the prices of 1C by the pricing models and the stores — for the roles given the
 	// application and the admins.
@@ -328,6 +343,9 @@ func New(cfg Config, deps Dependencies) *App {
 				r.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Post("/manual", handler.TaskCreateManual)
 				r.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/{id}/stoppers", handler.StopperTask)
 				r.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Put("/{id}/stoppers/check", handler.SetStopperTaskCheck)
+				// «Контроль сроков годности»: the positions and the dates the store finds.
+				r.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/{id}/shelf_life", handler.ShelfLifeTask)
+				r.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Put("/{id}/shelf_life/{product}", handler.SetShelfLifeItem)
 				// «Печать ценников»: positions, tags added by hand, print marks and product search.
 				r.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/price_tags/product", handler.PriceTagProduct)
 				r.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Post("/price_tags/product", handler.AddPriceTagProduct)

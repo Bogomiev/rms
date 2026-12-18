@@ -123,7 +123,7 @@ func (s *Service) SetProductsStorageGroup(ctx context.Context, in models.Storage
 	return services.PersonnelError(s.storage.SetProductsStorageGroup(ctx, in.Products, in.StorageGroupID, in.None))
 }
 
-// Hierarchy is the product hierarchy of 1C with the storage group of every node.
+// Hierarchy is the own product hierarchy (loaded in the administration) with the storage group of every node.
 func (s *Service) Hierarchy(ctx context.Context) ([]models.StorageHierarchyNode, error) {
 	v, e := s.storage.StorageHierarchy(ctx)
 	return v, services.PersonnelError(e)

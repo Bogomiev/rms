@@ -34,7 +34,7 @@ type StorageGroupInput struct {
 
 // StorageGroupProduct is a catalog product with its storage group (nil — none): its own one (Own — set by hand, a
 // group or none) or else the group of the product hierarchy (HierarchyGroupID — the nearest node above the product
-// with a group; nil — none). HierarchyID is the node of the product hierarchy of 1C (nil — not in the hierarchy).
+// with a group; nil — none). HierarchyID is the node of the own product hierarchy, loaded in the administration (nil — not in it).
 // ThermalMode is the 1C flag of the product; Active marks the active assortment (stock above zero in at least one
 // store).
 type StorageGroupProduct struct {
@@ -57,9 +57,10 @@ type StorageGroupAssignInput struct {
 	None           bool        `json:"none"`
 }
 
-// StorageHierarchyNode is a node of the product hierarchy of 1C (in the order of the tree, depth first) with the
-// storage group it gives its products (StorageGroupID; nil — the group of the node above). ParentID is nil for a root;
-// Level — 0 for a root, then the depth; Marked — marked for deletion in 1C.
+// StorageHierarchyNode is a node of the own product hierarchy, loaded in the administration (in the order of the tree,
+// depth first), with the storage group it gives its products (StorageGroupID; nil — the group of the node above).
+// ParentID is nil for a root (a category); Level — 0 for a category, 1 for a product group, 2 for a subgroup (even right
+// under its category); Code and Marked stay empty (the own hierarchy has neither).
 type StorageHierarchyNode struct {
 	ID             uuid.UUID  `json:"id"`
 	ParentID       *uuid.UUID `json:"parent_id"`

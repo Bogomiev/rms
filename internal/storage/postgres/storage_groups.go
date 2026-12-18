@@ -14,18 +14,32 @@ import (
 // activeProducts lists the products of the active assortment: stock above zero in at least one store.
 const activeProducts = `SELECT DISTINCT product_id FROM stocks WHERE stock>0`
 
+// categoryNode is the id of a node of the own product hierarchy (product_categories, loaded in the administration):
+// the node of a category, a product group or a subgroup is the row (category, grp, subgroup) with the deeper levels
+// empty, and its id is made of these names (the hierarchy has no ids of its own).
+func categoryNode(t string) string {
+	return "md5(" + t + ".category||chr(31)||" + t + ".grp||chr(31)||" + t + ".subgroup)::uuid"
+}
+
+// categoryNodes lists every node of the own product hierarchy once: the categories, their product groups and the
+// subgroups (a subgroup without a product group hangs right under its category).
+const categoryNodes = `SELECT category,''::text grp,''::text subgroup FROM product_categories
+ UNION SELECT category,grp,'' FROM product_categories WHERE grp<>''
+ UNION SELECT category,grp,subgroup FROM product_categories WHERE subgroup<>''`
+
 // productGroups gives the storage group of every product (pg): its own one, set by hand (own; NULL — none), or else
-// the group of the product hierarchy — of the nearest node above the product with one (hierarchy_group_id). hg is
-// every node of the hierarchy with that group; a node whose parent is not in the hierarchy is a root.
-const productGroups = `WITH RECURSIVE hg(id,storage_group_id) AS (
- SELECT h.id,d.storage_group_id FROM product_hierarchy h LEFT JOIN hierarchy_storage_groups d ON d.hierarchy_id=h.id
-  WHERE NOT EXISTS(SELECT 1 FROM product_hierarchy p WHERE p.id=h.parent_id)
- UNION ALL
- SELECT h.id,COALESCE(d.storage_group_id,hg.storage_group_id) FROM product_hierarchy h JOIN hg ON h.parent_id=hg.id
-  LEFT JOIN hierarchy_storage_groups d ON d.hierarchy_id=h.id),
- pg AS (SELECT p.id product_id,CASE WHEN s.product_id IS NULL THEN hg.storage_group_id ELSE s.storage_group_id END storage_group_id,
-  s.product_id IS NOT NULL own,hg.storage_group_id hierarchy_group_id,hg.id hierarchy_id
-  FROM products p LEFT JOIN product_storage_groups s ON s.product_id=p.id LEFT JOIN hg ON hg.id=p.parent_id)
+// the group of the own product hierarchy (hierarchy_group_id) — of its subgroup, else of its product group, else of
+// its category (the product is found in the hierarchy by its code; hierarchy_id — its node, the deepest one it has).
+// RECURSIVE: the queries after it may add recursive CTEs of their own (shelf_life.go).
+var productGroups = `WITH RECURSIVE pc AS (
+ SELECT c.code,` + categoryNode("c") + ` node,COALESCE(s.storage_group_id,g.storage_group_id,k.storage_group_id) storage_group_id
+ FROM product_categories c
+ LEFT JOIN category_storage_groups k ON k.category=c.category AND k.grp='' AND k.subgroup=''
+ LEFT JOIN category_storage_groups g ON c.grp<>'' AND g.category=c.category AND g.grp=c.grp AND g.subgroup=''
+ LEFT JOIN category_storage_groups s ON c.subgroup<>'' AND s.category=c.category AND s.grp=c.grp AND s.subgroup=c.subgroup),
+ pg AS (SELECT p.id product_id,CASE WHEN s.product_id IS NULL THEN pc.storage_group_id ELSE s.storage_group_id END storage_group_id,
+  s.product_id IS NOT NULL own,pc.storage_group_id hierarchy_group_id,pc.node hierarchy_id
+  FROM products p LEFT JOIN product_storage_groups s ON s.product_id=p.id LEFT JOIN pc ON pc.code=p.code)
 `
 
 func (s *Storage) StorageGroups(ctx context.Context) ([]models.StorageGroup, error) {
@@ -186,16 +200,16 @@ func (s *Storage) SetProductsStorageGroup(ctx context.Context, products []uuid.U
 	return personnelError(err)
 }
 
-// StorageHierarchy lists the product hierarchy of 1C in the order of the tree (depth first, by name) with the storage
-// group of every node.
+// StorageHierarchy lists the own product hierarchy (loaded in the administration) in the order of the tree (depth
+// first, by name) with the storage group of every node.
 func (s *Storage) StorageHierarchy(ctx context.Context) ([]models.StorageHierarchyNode, error) {
-	rows, err := s.db.QueryContext(ctx, `WITH RECURSIVE tree AS (
-  SELECT h.*,false child FROM product_hierarchy h WHERE NOT EXISTS(SELECT 1 FROM product_hierarchy p WHERE p.id=h.parent_id)
-  UNION ALL
-  SELECT h.*,true FROM product_hierarchy h JOIN tree t ON h.parent_id=t.id
- ) SEARCH DEPTH FIRST BY name,id SET path
- SELECT t.id,CASE WHEN t.child THEN t.parent_id END,t.code,t.name,t.level,t.marked,d.storage_group_id
- FROM tree t LEFT JOIN hierarchy_storage_groups d ON d.hierarchy_id=t.id ORDER BY t.path`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+categoryNode("n")+`,
+ CASE WHEN n.subgroup<>'' AND n.grp<>'' THEN md5(n.category||chr(31)||n.grp||chr(31))::uuid
+  WHEN n.subgroup<>'' OR n.grp<>'' THEN md5(n.category||chr(31)||chr(31))::uuid END,
+ CASE WHEN n.subgroup<>'' THEN n.subgroup WHEN n.grp<>'' THEN n.grp ELSE n.category END,
+ CASE WHEN n.subgroup<>'' THEN 2 WHEN n.grp<>'' THEN 1 ELSE 0 END,d.storage_group_id
+ FROM (`+categoryNodes+`) n LEFT JOIN category_storage_groups d ON d.category=n.category AND d.grp=n.grp AND d.subgroup=n.subgroup
+ ORDER BY n.category,n.grp,n.subgroup`)
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +219,7 @@ func (s *Storage) StorageHierarchy(ctx context.Context) ([]models.StorageHierarc
 		var v models.StorageHierarchyNode
 		var parent uuid.NullUUID
 		var group sql.NullInt64
-		if err = rows.Scan(&v.ID, &parent, &v.Code, &v.Name, &v.Level, &v.Marked, &group); err != nil {
+		if err = rows.Scan(&v.ID, &parent, &v.Name, &v.Level, &group); err != nil {
 			return nil, err
 		}
 		if parent.Valid {
@@ -219,20 +233,60 @@ func (s *Storage) StorageHierarchy(ctx context.Context) ([]models.StorageHierarc
 	return out, rows.Err()
 }
 
-// SetHierarchyStorageGroup sets the storage group of the nodes of the hierarchy in one statement (all or nothing); a
-// nil group gives them the group of the node above. An unknown node or group is a conflict.
+// SetHierarchyStorageGroup sets the storage group of the nodes of the own hierarchy in one statement (all or
+// nothing); a nil group gives them the group of the node above. An unknown node or group is a conflict.
 func (s *Storage) SetHierarchyStorageGroup(ctx context.Context, nodes []uuid.UUID, group *int64) error {
 	ids := make([]string, len(nodes))
 	for i, id := range nodes {
 		ids[i] = id.String()
 	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Every id must be a node of the hierarchy as it is loaded now; the names of the nodes go to the table.
+	rows, err := tx.QueryContext(ctx, `SELECT n.category,n.grp,n.subgroup FROM (`+categoryNodes+`) n
+ WHERE `+categoryNode("n")+`=ANY($1::uuid[])`, pq.Array(ids))
+	if err != nil {
+		return err
+	}
+	var cats, grps, subs []string
+	for rows.Next() {
+		var c, g, sg string
+		if err = rows.Scan(&c, &g, &sg); err != nil {
+			rows.Close()
+			return err
+		}
+		cats, grps, subs = append(cats, c), append(grps, g), append(subs, sg)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	if len(cats) != len(uniqueIDs(nodes)) {
+		return storage.ErrConflict
+	}
 	if group == nil {
-		_, err := s.db.ExecContext(ctx, "DELETE FROM hierarchy_storage_groups WHERE hierarchy_id=ANY($1::uuid[])", pq.Array(ids))
+		_, err = tx.ExecContext(ctx, `DELETE FROM category_storage_groups d USING unnest($1::text[],$2::text[],$3::text[]) n(c,g,s)
+ WHERE d.category=n.c AND d.grp=n.g AND d.subgroup=n.s`, pq.Array(cats), pq.Array(grps), pq.Array(subs))
+	} else {
+		_, err = tx.ExecContext(ctx, `INSERT INTO category_storage_groups(category,grp,subgroup,storage_group_id)
+ SELECT n.c,n.g,n.s,$4::smallint FROM unnest($1::text[],$2::text[],$3::text[]) n(c,g,s)
+ ON CONFLICT (category,grp,subgroup) DO UPDATE SET storage_group_id=EXCLUDED.storage_group_id
+ WHERE category_storage_groups.storage_group_id<>EXCLUDED.storage_group_id`, pq.Array(cats), pq.Array(grps), pq.Array(subs), *group)
+	}
+	if err != nil {
 		return personnelError(err)
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO hierarchy_storage_groups(hierarchy_id,storage_group_id)
- SELECT DISTINCT unnest($1::uuid[]),$2::smallint
- ON CONFLICT (hierarchy_id) DO UPDATE SET storage_group_id=EXCLUDED.storage_group_id
- WHERE hierarchy_storage_groups.storage_group_id<>EXCLUDED.storage_group_id`, pq.Array(ids), *group)
-	return personnelError(err)
+	return tx.Commit()
+}
+
+// uniqueIDs counts every id once.
+func uniqueIDs(ids []uuid.UUID) map[uuid.UUID]struct{} {
+	out := make(map[uuid.UUID]struct{}, len(ids))
+	for _, id := range ids {
+		out[id] = struct{}{}
+	}
+	return out
 }
