@@ -86,7 +86,7 @@ func (h *Handler) DeleteMarkdownScheme(w http.ResponseWriter, r *http.Request) {
 	render.JSON(w, r, resp.OK())
 }
 
-// SetShelfLifeRule replaces the rules of the group {id} of the hierarchy (/groups/) or of the product {id} (/products/).
+// SetShelfLifeRule replaces the rules of the group {id} of the own hierarchy (/groups/) or of the product {id} (/products/).
 func (h *Handler) SetShelfLifeRule(group bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, ok := claimsUser(w, r)

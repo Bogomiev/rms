@@ -141,7 +141,7 @@ func validRule(r models.ShelfLifeRule) bool {
 	return true
 }
 
-// SetRule replaces the rules of a group of the hierarchy (group) or of a product; the shelf life (1–9999 days) is of a
+// SetRule replaces the rules of a group of the own hierarchy (group) or of a product; the shelf life (1–9999 days) is of a
 // product only.
 func (s *Service) SetRule(ctx context.Context, group bool, id uuid.UUID, in models.ShelfLifeRuleInput, user int64) error {
 	if id == uuid.Nil || user <= 0 || !validRule(in.Rule) || in.ShelfLife != nil && (group || !days(*in.ShelfLife, 1)) {

@@ -5,7 +5,7 @@ import "github.com/google/uuid"
 // TaskServiceShelfLife is the store task «Контроль сроков годности».
 const TaskServiceShelfLife = "shelf_life"
 
-// ShelfLifeRule is the rules of a group of the product hierarchy of 1C or of a product: a part not set (nil) is taken
+// ShelfLifeRule is the rules of a group of the own product hierarchy (loaded in the administration) or of a product: a part not set (nil) is taken
 // from the nearest group above.
 type ShelfLifeRule struct {
 	// Accept: the least share of the shelf life left (mode "pct", value — percent) or days left ("days") a batch is
@@ -76,8 +76,9 @@ type ShelfLifeSettings struct {
 	TaskDue string           `json:"task_due"`
 }
 
-// ShelfLifeSetup is the section «Настройка сроков годности»: the groups of the hierarchy and the products of the
-// assortment with their own rules, the schemes and the settings.
+// ShelfLifeSetup is the section «Настройка сроков годности»: the groups of the own hierarchy and the products of the
+// assortment with their own rules (ParentID of a product — its node in the own hierarchy, nil — not in it), the
+// schemes and the settings.
 type ShelfLifeSetup struct {
 	ShelfLifeSettings
 	Schemes  []MarkdownScheme   `json:"schemes"`

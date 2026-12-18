@@ -25,15 +25,26 @@ func TestShelfLifeTask(t *testing.T) {
 	if _, err := s.AddStore(ctx, &store); err != nil {
 		t.Fatal(err)
 	}
-	group, inGroup, alone, empty, plain := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	if err := s.SaveGoods(ctx, models.Goods{Hierarchy: []models.ProductHierarchy{{ID: group, Code: "G", Name: "Икра"}}, Items: []models.Product{
-		{ID: inGroup, Code: "1", Name: "Икра горбуши", ParentID: group},
+	inGroup, alone, empty, plain := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	if err := s.SaveGoods(ctx, models.Goods{Items: []models.Product{
+		{ID: inGroup, Code: "1", Name: "Икра горбуши"},
 		{ID: alone, Code: "2", Name: "Скумбрия х/к"},
-		{ID: empty, Code: "3", Name: "Икра щучья", ParentID: group},
+		{ID: empty, Code: "3", Name: "Икра щучья"},
 		{ID: plain, Code: "4", Name: "Чай"},
 	}}); err != nil {
 		t.Fatal(err)
 	}
+	// The group — the category «Икра» of the own hierarchy (the products are found in it by their codes).
+	if err := s.ReplaceProductCategories(ctx, models.ProductCategoriesInput{File: "Каталог.xlsx", Items: []models.ProductCategory{
+		{Code: "1", Category: "Икра"}, {Code: "3", Category: "Икра"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.ShelfLifeSetup(ctx)
+	if err != nil || len(first.Groups) != 1 || first.Groups[0].Name != "Икра" || first.Groups[0].ParentID != nil {
+		t.Fatalf("groups: %+v %v", first.Groups, err)
+	}
+	group := first.Groups[0].ID
 	for product, stock := range map[uuid.UUID]int{inGroup: 5, alone: 3, empty: 0, plain: 7} {
 		if _, err := s.db.ExecContext(ctx, "INSERT INTO stocks(product_id,store_id,stock) VALUES($1,$2,$3)", product, store.ID, stock); err != nil {
 			t.Fatal(err)
