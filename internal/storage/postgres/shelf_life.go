@@ -4,6 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -12,18 +15,21 @@ import (
 )
 
 // shelfLifeEff gives the CTEs (after WITH RECURSIVE) of the rules in force of the products of the query products (a
-// column id): slc — the groups above every product with their depth, sls — the rules of the product (depth 0) and of
-// the groups, eff(product_id,shelf_life,task,ret,markdown) — the shelf life of the product and every part of the rules
-// from the nearest place it is set (NULL — nowhere).
+// column id): slc — the groups of the own hierarchy above every product (found by its code) with their depth — its
+// own node 1, then the product group, then the category; sls — the rules of the product (depth 0) and of the groups;
+// eff(product_id,shelf_life,task,ret,markdown) — the shelf life of the product and every part of the rules from the
+// nearest place it is set (NULL — nowhere).
 func shelfLifeEff(products string) string {
 	part := func(k string) string {
 		return `(SELECT s.rule->'` + k + `' FROM sls s WHERE s.product_id=b.id AND jsonb_typeof(s.rule->'` + k + `')='object' ORDER BY s.depth LIMIT 1)`
 	}
 	return `slb AS (` + products + `),
- slc(product_id,node,depth) AS (SELECT p.id,p.parent_id,1 FROM products p JOIN slb ON slb.id=p.id
-  UNION ALL SELECT c.product_id,h.parent_id,c.depth+1 FROM slc c JOIN product_hierarchy h ON h.id=c.node WHERE c.depth<32),
+ slp AS (SELECT p.id,c.category,c.grp,c.subgroup FROM products p JOIN slb ON slb.id=p.id JOIN product_categories c ON c.code=p.code),
+ slc(product_id,category,grp,subgroup,depth) AS (SELECT id,category,grp,subgroup,1 FROM slp
+  UNION ALL SELECT id,category,grp,'',2 FROM slp WHERE grp<>'' AND subgroup<>''
+  UNION ALL SELECT id,category,'','',1+(grp<>'')::int+(subgroup<>'')::int FROM slp WHERE grp<>'' OR subgroup<>''),
  sls AS (SELECT r.product_id,0 AS depth,r.rule FROM shelf_life_rules r JOIN slb ON slb.id=r.product_id
-  UNION ALL SELECT c.product_id,c.depth,r.rule FROM slc c JOIN shelf_life_rules r ON r.hierarchy_id=c.node),
+  UNION ALL SELECT c.product_id,c.depth,r.rule FROM slc c JOIN shelf_life_rules r ON r.category=c.category AND r.grp=c.grp AND r.subgroup=c.subgroup),
  eff AS (SELECT b.id AS product_id,(SELECT shelf_life FROM shelf_life_rules WHERE product_id=b.id) AS shelf_life,` +
 		part("task") + ` AS task,` + part("return") + ` AS ret,` + part("markdown") + ` AS markdown FROM slb b)`
 }
@@ -66,8 +72,8 @@ func nullID(v uuid.NullUUID) *uuid.UUID {
 	return &v.UUID
 }
 
-// ShelfLifeSetup reads the section «Настройка сроков годности»: the settings, the schemes, every group of the
-// hierarchy and the products of the assortment (in stock in a store, or with rules of their own), not archived nor
+// ShelfLifeSetup reads the section «Настройка сроков годности»: the settings, the schemes, every group of the own
+// hierarchy (loaded in the administration) and the products of the assortment (in stock in a store, or with rules of their own), not archived nor
 // inactive, with their storage group.
 func (s *Storage) ShelfLifeSetup(ctx context.Context) (models.ShelfLifeSetup, error) {
 	out := models.ShelfLifeSetup{Schemes: []models.MarkdownScheme{}, Groups: []models.ShelfLifeGroup{}, Products: []models.ShelfLifeProduct{}}
@@ -79,8 +85,9 @@ func (s *Storage) ShelfLifeSetup(ctx context.Context) (models.ShelfLifeSetup, er
 	if out.Schemes, err = s.MarkdownSchemes(ctx); err != nil {
 		return out, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT h.id,h.parent_id,COALESCE(h.code,''),COALESCE(h.name,''),h.level,COALESCE(r.rule,'{}')
- FROM product_hierarchy h LEFT JOIN shelf_life_rules r ON r.hierarchy_id=h.id ORDER BY h.level,h.name`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+categoryNode("n")+`,`+categoryParent("n")+`,'',`+categoryName("n")+`,`+categoryLevel("n")+`,COALESCE(r.rule,'{}')
+ FROM (`+categoryNodes+`) n LEFT JOIN shelf_life_rules r ON r.category=n.category AND r.grp=n.grp AND r.subgroup=n.subgroup
+ ORDER BY 5,4`)
 	if err != nil {
 		return out, err
 	}
@@ -102,7 +109,8 @@ func (s *Storage) ShelfLifeSetup(ctx context.Context) (models.ShelfLifeSetup, er
 	if err = rows.Err(); err != nil {
 		return out, err
 	}
-	rows, err = s.db.QueryContext(ctx, productGroups+`SELECT p.id,p.parent_id,COALESCE(p.code,''),COALESCE(p.name,''),p.is_weight,COALESCE(g.name,''),r.shelf_life,COALESCE(r.rule,'{}')
+	// The group of a product — its node of the own hierarchy (none — not in it).
+	rows, err = s.db.QueryContext(ctx, productGroups+`SELECT p.id,pg.hierarchy_id,COALESCE(p.code,''),COALESCE(p.name,''),p.is_weight,COALESCE(g.name,''),r.shelf_life,COALESCE(r.rule,'{}')
  FROM products p LEFT JOIN pg ON pg.product_id=p.id LEFT JOIN storage_groups g ON g.id=pg.storage_group_id
  LEFT JOIN shelf_life_rules r ON r.product_id=p.id
  WHERE NOT p.archived AND NOT p.inactive AND (r.id IS NOT NULL OR p.id IN (`+activeProducts+`)) ORDER BY p.name,p.id`)
@@ -215,8 +223,8 @@ func (s *Storage) DeleteMarkdownScheme(ctx context.Context, id int64) error {
 	return tx.Commit()
 }
 
-// SetShelfLifeRule replaces the rules of a group of the hierarchy (group) or of a product: no parts and no shelf life
-// remove them. An unknown group or product is not found; a scheme not in the book is invalid.
+// SetShelfLifeRule replaces the rules of a group of the own hierarchy (group; its node id) or of a product: no parts
+// and no shelf life remove them. An unknown group or product is not found; a scheme not in the book is invalid.
 func (s *Storage) SetShelfLifeRule(ctx context.Context, group bool, id uuid.UUID, in models.ShelfLifeRuleInput, user int64) error {
 	rule, err := json.Marshal(in.Rule)
 	if err != nil {
@@ -227,18 +235,29 @@ func (s *Storage) SetShelfLifeRule(ctx context.Context, group bool, id uuid.UUID
 		return err
 	}
 	defer tx.Rollback()
-	table, column := "products", "product_id"
+	// The place of the rules: the product, or the names of the group (a node of the hierarchy as it is loaded now).
+	where, conflict, columns, args := "product_id=$1", "(product_id) WHERE product_id IS NOT NULL", "product_id", []any{id}
 	if group {
-		table, column = "product_hierarchy", "hierarchy_id"
-	}
-	var exists bool
-	if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM "+table+" WHERE id=$1)", id).Scan(&exists); err != nil {
-		return err
-	}
-	if !exists {
-		return storage.ErrNotFound
+		var cat, grp, sub string
+		err = tx.QueryRowContext(ctx, `SELECT n.category,n.grp,n.subgroup FROM (`+categoryNodes+`) n WHERE `+categoryNode("n")+`=$1`, id).Scan(&cat, &grp, &sub)
+		if errors.Is(err, sql.ErrNoRows) {
+			return storage.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		where, conflict, columns, args = "category=$1 AND grp=$2 AND subgroup=$3", "(category,grp,subgroup) WHERE category IS NOT NULL", "category,grp,subgroup", []any{cat, grp, sub}
+	} else {
+		var exists bool
+		if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM products WHERE id=$1)", id).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return storage.ErrNotFound
+		}
 	}
 	if in.Rule.Markdown != nil && in.Rule.Markdown.Scheme != 0 {
+		var exists bool
 		if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM markdown_schemes WHERE id=$1 FOR KEY SHARE)", in.Rule.Markdown.Scheme).Scan(&exists); err != nil {
 			return err
 		}
@@ -247,11 +266,16 @@ func (s *Storage) SetShelfLifeRule(ctx context.Context, group bool, id uuid.UUID
 		}
 	}
 	if string(rule) == "{}" && in.ShelfLife == nil {
-		_, err = tx.ExecContext(ctx, "DELETE FROM shelf_life_rules WHERE "+column+"=$1", id)
+		_, err = tx.ExecContext(ctx, "DELETE FROM shelf_life_rules WHERE "+where, args...)
 	} else {
-		_, err = tx.ExecContext(ctx, `INSERT INTO shelf_life_rules(`+column+`,shelf_life,rule,updated_by) VALUES($1,$2,$3,$4)
- ON CONFLICT (`+column+`) WHERE `+column+` IS NOT NULL DO UPDATE SET shelf_life=EXCLUDED.shelf_life,rule=EXCLUDED.rule,updated_by=EXCLUDED.updated_by,updated_at=CURRENT_TIMESTAMP`,
-			id, in.ShelfLife, rule, user)
+		n := len(args)
+		marks := make([]string, n)
+		for i := range marks {
+			marks[i] = fmt.Sprintf("$%d", i+1)
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO shelf_life_rules(`+columns+`,shelf_life,rule,updated_by) VALUES(`+strings.Join(marks, ",")+fmt.Sprintf(",$%d,$%d,$%d)", n+1, n+2, n+3)+`
+ ON CONFLICT `+conflict+` DO UPDATE SET shelf_life=EXCLUDED.shelf_life,rule=EXCLUDED.rule,updated_by=EXCLUDED.updated_by,updated_at=CURRENT_TIMESTAMP`,
+			append(args, in.ShelfLife, rule, user)...)
 	}
 	if err != nil {
 		return personnelError(err)

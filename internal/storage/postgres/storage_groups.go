@@ -21,6 +21,20 @@ func categoryNode(t string) string {
 	return "md5(" + t + ".category||chr(31)||" + t + ".grp||chr(31)||" + t + ".subgroup)::uuid"
 }
 
+// categoryParent is the id of the node above (NULL for a category): a subgroup hangs under its product group, or right
+// under its category when it has none; categoryName — the name of the node itself; categoryLevel — 0 for a category,
+// 1 for a product group, 2 for a subgroup.
+func categoryParent(t string) string {
+	return "CASE WHEN " + t + ".subgroup<>'' AND " + t + ".grp<>'' THEN md5(" + t + ".category||chr(31)||" + t + ".grp||chr(31))::uuid WHEN " +
+		t + ".subgroup<>'' OR " + t + ".grp<>'' THEN md5(" + t + ".category||chr(31)||chr(31))::uuid END"
+}
+func categoryName(t string) string {
+	return "CASE WHEN " + t + ".subgroup<>'' THEN " + t + ".subgroup WHEN " + t + ".grp<>'' THEN " + t + ".grp ELSE " + t + ".category END"
+}
+func categoryLevel(t string) string {
+	return "CASE WHEN " + t + ".subgroup<>'' THEN 2 WHEN " + t + ".grp<>'' THEN 1 ELSE 0 END"
+}
+
 // categoryNodes lists every node of the own product hierarchy once: the categories, their product groups and the
 // subgroups (a subgroup without a product group hangs right under its category).
 const categoryNodes = `SELECT category,''::text grp,''::text subgroup FROM product_categories
@@ -203,11 +217,7 @@ func (s *Storage) SetProductsStorageGroup(ctx context.Context, products []uuid.U
 // StorageHierarchy lists the own product hierarchy (loaded in the administration) in the order of the tree (depth
 // first, by name) with the storage group of every node.
 func (s *Storage) StorageHierarchy(ctx context.Context) ([]models.StorageHierarchyNode, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+categoryNode("n")+`,
- CASE WHEN n.subgroup<>'' AND n.grp<>'' THEN md5(n.category||chr(31)||n.grp||chr(31))::uuid
-  WHEN n.subgroup<>'' OR n.grp<>'' THEN md5(n.category||chr(31)||chr(31))::uuid END,
- CASE WHEN n.subgroup<>'' THEN n.subgroup WHEN n.grp<>'' THEN n.grp ELSE n.category END,
- CASE WHEN n.subgroup<>'' THEN 2 WHEN n.grp<>'' THEN 1 ELSE 0 END,d.storage_group_id
+	rows, err := s.db.QueryContext(ctx, `SELECT `+categoryNode("n")+`,`+categoryParent("n")+`,`+categoryName("n")+`,`+categoryLevel("n")+`,d.storage_group_id
  FROM (`+categoryNodes+`) n LEFT JOIN category_storage_groups d ON d.category=n.category AND d.grp=n.grp AND d.subgroup=n.subgroup
  ORDER BY n.category,n.grp,n.subgroup`)
 	if err != nil {
