@@ -78,7 +78,7 @@ func (h *Handler) SetProductsStorageGroup(w http.ResponseWriter, r *http.Request
 	stopperResult(w, r, h.storageGroups.SetProductsStorageGroup(r.Context(), in))
 }
 
-// StorageHierarchy is the product hierarchy of 1C with the storage group of every node.
+// StorageHierarchy is the own product hierarchy (loaded in the administration) with the storage group of every node.
 func (h *Handler) StorageHierarchy(w http.ResponseWriter, r *http.Request) {
 	v, e := h.storageGroups.Hierarchy(r.Context())
 	if e != nil {

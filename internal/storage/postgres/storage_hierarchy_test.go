@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -10,8 +11,9 @@ import (
 	"rms/internal/storage"
 )
 
-// The storage group by the product hierarchy: a node gives its group to the nodes and products below it (the nearest
-// node with a group wins); a product set by hand keeps its group or none.
+// The storage group by the own product hierarchy (loaded in the administration): a node gives its group to the nodes
+// and products below it (the nearest node with a group wins); a product set by hand keeps its group or none; a new
+// load of the file keeps the groups of the nodes by their names.
 func TestStorageGroupsByHierarchy(t *testing.T) {
 	s := authTestStorage(t)
 	ctx := context.Background()
@@ -20,28 +22,40 @@ func TestStorageGroupsByHierarchy(t *testing.T) {
 		t.Fatalf("seed: %+v %v", groups, err)
 	}
 	caviar, dry := groups[0].ID, groups[len(groups)-1].ID
-	root, child, leaf, other := uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	if err = s.SaveGoods(ctx, models.Goods{Hierarchy: []models.ProductHierarchy{
-		{ID: root, Code: "1", Name: "Икра", Level: 0},
-		{ID: child, Code: "2", Name: "Икра красная", ParentID: root, Level: 1},
-		{ID: leaf, Code: "3", Name: "Икра кеты", ParentID: child, Level: 2},
-		{ID: other, Code: "4", Name: "Бакалея", Level: 0},
-	}}); err != nil {
+	file := models.ProductCategoriesInput{File: "Каталог.xlsx", Items: []models.ProductCategory{
+		{Code: "P1", Category: "Икра", Group: "Икра красная", Subgroup: "Икра кеты"},
+		{Code: "P2", Category: "Икра", Group: "Икра красная"},
+		{Code: "P3", Category: "Бакалея"},
+		{Code: "P4", Category: "Икра", Group: "Икра красная", Subgroup: "Икра кеты"},
+		{Code: "P5", Category: "Икра", Group: "Икра красная", Subgroup: "Икра кеты"},
+		{Code: "P7", Category: "Бакалея", Subgroup: "Крупы"},
+	}}
+	if err = s.ReplaceProductCategories(ctx, file); err != nil {
 		t.Fatal(err)
 	}
-	inLeaf, inChild, inOther, own, none, loose := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	inLeaf, inChild, inOther, own, none, loose, inSub := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	if err = s.UpsertProducts(ctx, []models.Product{
-		{ID: inLeaf, Code: "P1", Name: "Кета 1", ParentID: leaf}, {ID: inChild, Code: "P2", Name: "Кета 2", ParentID: child},
-		{ID: inOther, Code: "P3", Name: "Рис", ParentID: other}, {ID: own, Code: "P4", Name: "Кета 3", ParentID: leaf},
-		{ID: none, Code: "P5", Name: "Кета 4", ParentID: leaf}, {ID: loose, Code: "P6", Name: "Без иерархии"},
+		{ID: inLeaf, Code: "P1", Name: "Кета 1"}, {ID: inChild, Code: "P2", Name: "Кета 2"},
+		{ID: inOther, Code: "P3", Name: "Рис"}, {ID: own, Code: "P4", Name: "Кета 3"},
+		{ID: none, Code: "P5", Name: "Кета 4"}, {ID: loose, Code: "P6", Name: "Без иерархии"},
+		{ID: inSub, Code: "P7", Name: "Гречка"},
 	}); err != nil {
 		t.Fatal(err)
 	}
 
+	// Depth first by name: a subgroup without a product group hangs right under its category.
 	nodes, err := s.StorageHierarchy(ctx)
-	if err != nil || len(nodes) != 4 || nodes[0].ID != other || nodes[1].ID != root || nodes[2].ID != child || nodes[3].ID != leaf ||
-		nodes[1].ParentID != nil || *nodes[2].ParentID != root || nodes[3].Level != 2 {
-		t.Fatalf("tree: %+v %v", nodes, err)
+	names := []string{}
+	for _, n := range nodes {
+		names = append(names, n.Name)
+	}
+	if err != nil || strings.Join(names, "|") != "Бакалея|Крупы|Икра|Икра красная|Икра кеты" {
+		t.Fatalf("tree: %v %v", names, err)
+	}
+	other, sub, root, child, leaf := nodes[0].ID, nodes[1].ID, nodes[2].ID, nodes[3].ID, nodes[4].ID
+	if nodes[0].ParentID != nil || *nodes[1].ParentID != other || nodes[1].Level != 2 || nodes[2].ParentID != nil ||
+		*nodes[3].ParentID != root || *nodes[4].ParentID != child || nodes[4].Level != 2 {
+		t.Fatalf("tree: %+v", nodes)
 	}
 	// The root gives caviar to all of it, the leaf gives dry instead; own and none are set by hand.
 	if err = s.SetHierarchyStorageGroup(ctx, []uuid.UUID{root}, &caviar); err != nil {
@@ -91,6 +105,9 @@ func TestStorageGroupsByHierarchy(t *testing.T) {
 	if p := got[loose]; p.StorageGroupID != nil || p.HierarchyID != nil || p.Own {
 		t.Fatalf("loose: %+v", p)
 	}
+	if p := got[inSub]; p.StorageGroupID != nil || *p.HierarchyID != sub {
+		t.Fatalf("subgroup: %+v", p)
+	}
 	groups, _ = s.StorageGroups(ctx)
 	count := map[int64]int64{}
 	for _, g := range groups {
@@ -114,7 +131,22 @@ func TestStorageGroupsByHierarchy(t *testing.T) {
 		}
 	}
 	nodes, _ = s.StorageHierarchy(ctx)
-	if !is(nodes[1].StorageGroupID, caviar) || nodes[3].StorageGroupID != nil {
+	if !is(nodes[2].StorageGroupID, caviar) || nodes[4].StorageGroupID != nil {
 		t.Fatalf("tree groups: %+v", nodes)
+	}
+
+	// A new load of the file keeps the group of the category by its name; a node gone from the file is unknown.
+	file.Items = file.Items[:5]
+	if err = s.ReplaceProductCategories(ctx, file); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.SetHierarchyStorageGroup(ctx, []uuid.UUID{sub}, &dry); !errors.Is(err, storage.ErrConflict) {
+		t.Fatalf("gone node: %v", err)
+	}
+	products, _ = s.StorageGroupProducts(ctx)
+	for _, p := range products {
+		if p.ID == own && (!is(p.StorageGroupID, caviar) || !is(p.HierarchyGroupID, caviar) || *p.HierarchyID != leaf) {
+			t.Fatalf("after the load: %+v", p)
+		}
 	}
 }

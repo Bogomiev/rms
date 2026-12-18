@@ -8,19 +8,24 @@ import (
 	"github.com/google/uuid"
 )
 
-// ProductName drops the marks «$» 1C puts before the names of some products and groups (with the spaces around them).
+// nameMark is a mark 1C puts before the names of some products and groups: «$» (out of the assortment) or «*».
+func nameMark(r rune) bool { return r == '$' || r == '*' || unicode.IsSpace(r) }
+
+// ProductName drops the marks «$» and «*» 1C puts before the names of some products and groups, in any mix (with
+// the spaces around them): «$$$*Квас», «***Брокколи» — «Квас», «Брокколи». The marks inside a name stay.
 func ProductName(name string) string {
 	trimmed := strings.TrimLeftFunc(name, unicode.IsSpace)
-	if !strings.HasPrefix(trimmed, "$") {
+	if !strings.HasPrefix(trimmed, "$") && !strings.HasPrefix(trimmed, "*") {
 		return name
 	}
-	return strings.TrimLeftFunc(strings.TrimLeft(trimmed, "$"), unicode.IsSpace)
+	return strings.TrimLeftFunc(trimmed, nameMark)
 }
 
 // ProductArchived tells by the name 1C sends whether the product is out of the assortment: the name starts with $$$
-// or has $$$$ in it (Product.Archived; the name kept is without the marks).
+// (after the marks «*», if any) or has $$$$ in it (Product.Archived; the name kept is without the marks).
 func ProductArchived(name string) bool {
-	return strings.HasPrefix(strings.TrimLeftFunc(name, unicode.IsSpace), "$$$") || strings.Contains(name, "$$$$")
+	lead := strings.TrimLeftFunc(name, func(r rune) bool { return r == '*' || unicode.IsSpace(r) })
+	return strings.HasPrefix(lead, "$$$") || strings.Contains(name, "$$$$")
 }
 
 type BarcodeInfo struct {

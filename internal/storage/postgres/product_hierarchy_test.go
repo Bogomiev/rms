@@ -79,8 +79,9 @@ func TestProductCatalogResetPreservesReferences(t *testing.T) {
  SELECT $1, min(id) FROM storage_groups`, item.ID); err != nil {
 		t.Fatal(err)
 	}
+	// CASCADE: the later tables keep only their references to the hierarchy dropped (shelf_life_rules of 050).
 	if _, err := s.db.Exec(`DROP TABLE hierarchy_storage_groups;
- DROP TABLE product_hierarchy;
+ DROP TABLE product_hierarchy CASCADE;
  DELETE FROM schema_migrations WHERE version IN ('036_product_hierarchy.sql', '037_product_hierarchy_zero_level.sql', '038_hierarchy_storage_groups.sql')`); err != nil {
 		t.Fatal(err)
 	}

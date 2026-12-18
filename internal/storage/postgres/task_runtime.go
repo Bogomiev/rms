@@ -14,9 +14,10 @@ const oneActiveServices = "('stoppers','price_print')"
 
 // serviceWork is true when a task of the service may be created for the store on the day by schedule or
 // by hand: «Стопперы» needs stoppers to check or remove; «Печать ценников» is never created this way, RMS
-// keeps it itself (see refreshPriceTags); other services always can.
+// keeps it itself (see refreshPriceTags); «Контроль сроков годности» needs products to check (shelfLifeWork); other
+// services always can.
 func serviceWork(service, store, day string) string {
-	return "(" + service + " NOT IN " + oneActiveServices + " OR (" + service + "='stoppers' AND " + stopperTaskWork(store, day) + "))"
+	return "((" + service + " NOT IN " + oneActiveServices + " AND (" + service + "<>'shelf_life' OR " + shelfLifeWork(store, day) + ")) OR (" + service + "='stoppers' AND " + stopperTaskWork(store, day) + "))"
 }
 
 // notPriceTagTask is true for a task (alias t) of another service than «Печать ценников».
@@ -134,6 +135,9 @@ func (s *Storage) taskGenerate(ctx context.Context, now time.Time, typeID int64)
 	if e != nil {
 		return personnelError(e)
 	}
+	if e = fillShelfLifeItems(ctx, tx, day, next); e != nil {
+		return e
+	}
 	return tx.Commit()
 }
 
@@ -197,6 +201,9 @@ func (s *Storage) TaskCreateManual(ctx context.Context, typeID int64, store stri
 	}
 	if _, e = tx.ExecContext(ctx, "INSERT INTO task_status_history(period,task_id,user_id,status) VALUES(clock_timestamp(),$1,$2,'new')", id, user); e != nil {
 		return nil, personnelError(e)
+	}
+	if e = fillShelfLifeItems(ctx, tx, day, next); e != nil {
+		return nil, e
 	}
 	var out json.RawMessage
 	if e = tx.QueryRowContext(ctx, "SELECT to_jsonb(t) FROM tasks t WHERE id=$1", id).Scan(&out); e != nil {
