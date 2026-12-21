@@ -109,3 +109,38 @@ type MarkdownPhoto struct {
 	ContentType string
 	Size        int
 }
+
+// RequestStores is the assignment of the stores in «АРМ товароведа»: the stores (the archived and those closed in 1C
+// left out) with their managers, the managers of the department (the users given the application and those assigned)
+// and the user asking.
+type RequestStores struct {
+	Stores   []RequestStore   `json:"stores"`
+	Managers []RequestManager `json:"managers"`
+	Me       int64            `json:"me"`
+}
+
+// RequestStore is a store with the manager handling its requests (nil — not assigned).
+type RequestStore struct {
+	ID           string `json:"id"`
+	Code         string `json:"code"`
+	Name         string `json:"name"`
+	Merchandiser *int64 `json:"merchandiser_id"`
+}
+
+// RequestManager is a manager of the department.
+type RequestManager struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// StoreMerchandiser assigns a store to a manager (nil — not assigned).
+type StoreMerchandiser struct {
+	Merchandiser *int64 `json:"merchandiser_id"`
+}
+
+// RequestEvent is a change of a request: the status it got, who changed it (empty — RMS) and when (a moment of RMS).
+type RequestEvent struct {
+	Status string `json:"status"`
+	By     string `json:"by"`
+	At     string `json:"at"`
+}

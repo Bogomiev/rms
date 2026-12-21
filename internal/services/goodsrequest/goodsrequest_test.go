@@ -30,6 +30,19 @@ func (f *fake) RevokeGoodsRequest(context.Context, int64, int64, string) error {
 func (f *fake) StoreReturns(context.Context, int, string) ([]models.StoreReturn, error) {
 	return nil, nil
 }
+func (f *fake) GoodsRequestStores(context.Context) ([]models.RequestStore, []models.RequestManager, error) {
+	return nil, nil, nil
+}
+func (f *fake) SetStoreMerchandiser(_ context.Context, store string, _ *int64) error {
+	f.asked = store
+	return nil
+}
+func (f *fake) UserHasApp(_ context.Context, user int64, _ string) (bool, error) {
+	return user == 7, nil
+}
+func (f *fake) GoodsRequestHistory(context.Context, int64) ([]models.RequestEvent, error) {
+	return nil, nil
+}
 func (f *fake) StoreReturn(_ context.Context, id string, _ string) (models.StoreReturn, error) {
 	f.asked = id
 	return models.StoreReturn{ID: id}, nil
@@ -71,6 +84,39 @@ func TestDecide(t *testing.T) {
 		_, err := New(f, "UTC").Decide(context.Background(), 1, c.approve, c.in, 7)
 		if (err == nil) != c.ok || f.decided != c.ok || (!c.ok && !errors.Is(err, services.ErrInvalid)) {
 			t.Fatalf("%s: %v decided=%v", c.name, err, f.decided)
+		}
+	}
+}
+
+// The period of a list: 30 days by default and at least, 90 at most.
+func TestListPeriod(t *testing.T) {
+	for in, want := range map[int]int{0: 30, -5: 30, 7: 30, 30: 30, 45: 45, 90: 90, 365: 90} {
+		if got := listPeriod(in); got != want {
+			t.Errorf("listPeriod(%d) = %d, want %d", in, got, want)
+		}
+	}
+}
+
+// A store is assigned to a user given the application or left not assigned; another user or a bad store is invalid.
+func TestSetStoreMerchandiser(t *testing.T) {
+	s := New(&fake{}, "Europe/Moscow")
+	store := "3A029EF2-B047-11F1-95F7-00155D1A2B22"
+	manager, other, zero := int64(7), int64(8), int64(0)
+	if err := s.SetStoreMerchandiser(context.Background(), store, &manager); err != nil {
+		t.Fatalf("assign: %v", err)
+	}
+	if f := s.storage.(*fake); f.asked != "3a029ef2-b047-11f1-95f7-00155d1a2b22" {
+		t.Fatalf("store asked %q", f.asked)
+	}
+	if err := s.SetStoreMerchandiser(context.Background(), store, nil); err != nil {
+		t.Fatalf("unassign: %v", err)
+	}
+	for _, c := range []struct {
+		store string
+		user  *int64
+	}{{store, &other}, {store, &zero}, {"bad", &manager}, {"00000000-0000-0000-0000-000000000000", nil}} {
+		if err := s.SetStoreMerchandiser(context.Background(), c.store, c.user); !errors.Is(err, services.ErrInvalid) {
+			t.Errorf("%q: %v, want invalid", c.store, err)
 		}
 	}
 }

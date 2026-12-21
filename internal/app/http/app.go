@@ -258,6 +258,10 @@ func New(cfg Config, deps Dependencies) *App {
 		r.Put("/{id}/reject", handler.RejectGoodsRequest)
 		r.Put("/{id}/check", handler.CheckGoodsRequest)
 		r.Put("/{id}/revoke", handler.RevokeGoodsRequest)
+		r.Get("/{id}/history", handler.GoodsRequestHistory)
+		// The stores assigned to the managers of the department (shared by the users of the application).
+		r.Get("/stores", handler.GoodsRequestStores)
+		r.Put("/stores/{store}", handler.SetStoreMerchandiser)
 		// The return requests of the stores as they go to 1C (read only).
 		r.Get("/returns", handler.StoreReturns)
 		r.Get("/returns/{id}", handler.StoreReturn)
