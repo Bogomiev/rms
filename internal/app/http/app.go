@@ -51,6 +51,7 @@ type Dependencies struct {
 	ShelfLife   hdlr.ShelfLifeService
 	Pricing     hdlr.PricingService
 	SalesPlans  hdlr.SalesPlanService
+	Motivation  hdlr.MotivationService
 	Territory   hdlr.TerritoryService
 	StoreDir    hdlr.StoreDirectoryService
 	Franchise   hdlr.FranchiseService
@@ -85,6 +86,7 @@ func New(cfg Config, deps Dependencies) *App {
 	handler.ConfigureShelfLife(deps.ShelfLife)
 	handler.ConfigurePricing(deps.Pricing)
 	handler.ConfigureSalesPlans(deps.SalesPlans)
+	handler.ConfigureMotivation(deps.Motivation)
 	handler.ConfigureTerritory(deps.Territory)
 	handler.ConfigureStoreDirectory(deps.StoreDir)
 	handler.ConfigureFranchise(deps.Franchise)
@@ -200,6 +202,23 @@ func New(cfg Config, deps Dependencies) *App {
 		r.Get("/weekdays", handler.SalesWeekdays)
 		r.Post("/import", handler.ImportSalesPlan)
 		r.Put("/plan", handler.EditSalesPlan)
+	})
+	// «Планы продаж» → «Мотивационные акции»: for admins and the roles given «Планы продаж»; the files of the actions
+	// and the widget of a store — for any signed-in user (the dashboard of the store).
+	router.Route("/motivation", func(r chi.Router) {
+		r.Use(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth))
+		r.Get("/store", handler.MotivationStore)
+		r.Get("/files/{file}", handler.MotivationFileContent)
+		r.Group(func(r chi.Router) {
+			r.Use(handler.AppAccess(models.AppSalesPlans))
+			r.Get("/", handler.MotivationList)
+			r.Post("/", handler.SaveMotivation)
+			r.Put("/{id}", handler.SaveMotivation)
+			r.Put("/{id}/results", handler.SetMotivationResults)
+			r.Delete("/{id}", handler.DeleteMotivation)
+			r.Get("/products", handler.MotivationProducts)
+			r.Post("/files", handler.AddMotivationFile)
+		})
 	})
 	// The sales of a store today and yesterday against the plan, for the dashboard widget (any signed-in user).
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/sales/store", handler.StoreSales)
