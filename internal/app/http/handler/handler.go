@@ -46,6 +46,7 @@ type Handler struct {
 	shelfLife         ShelfLifeService
 	pricing           PricingService
 	salesPlans        SalesPlanService
+	motivation        MotivationService
 	territory         TerritoryService
 	storeDirectory    StoreDirectoryService
 	franchise         FranchiseService
