@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"net/http"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/render"
@@ -11,17 +12,26 @@ import (
 
 // GoodsRequestService is the block «Заявки» of «АРМ товароведа»: the requests of the stores for approval.
 type GoodsRequestService interface {
-	Requests(context.Context) ([]models.Markdown, error)
+	Requests(context.Context, int) ([]models.Markdown, error)
 	Decide(context.Context, int64, bool, models.GoodsRequestDecision, int64) (models.Markdown, error)
 	Check(context.Context, int64, int64) (models.Markdown, error)
 	Revoke(context.Context, int64, int64) (models.Markdown, error)
-	Returns(context.Context) ([]models.StoreReturn, error)
+	Returns(context.Context, int) ([]models.StoreReturn, error)
 	Return(context.Context, string) (models.StoreReturn, error)
+	Stores(context.Context, int64) (models.RequestStores, error)
+	SetStoreMerchandiser(context.Context, string, *int64) error
+	History(context.Context, int64) ([]models.RequestEvent, error)
+}
+
+// listDays is the period of a list asked by ?days= (RMS keeps it within its bounds; 0 — the default).
+func listDays(r *http.Request) int {
+	days, _ := strconv.Atoi(r.URL.Query().Get("days"))
+	return days
 }
 
 // StoreReturns lists the return requests of the stores with the state of their sending to 1C (read only).
 func (h *Handler) StoreReturns(w http.ResponseWriter, r *http.Request) {
-	v, e := h.goodsRequests.Returns(r.Context())
+	v, e := h.goodsRequests.Returns(r.Context(), listDays(r))
 	if e != nil {
 		writeServiceError(w, r, e)
 		return
@@ -43,7 +53,7 @@ func (h *Handler) ConfigureGoodsRequests(s GoodsRequestService) { h.goodsRequest
 
 // GoodsRequests lists the requests: the active ones and those changed in the last days.
 func (h *Handler) GoodsRequests(w http.ResponseWriter, r *http.Request) {
-	v, e := h.goodsRequests.Requests(r.Context())
+	v, e := h.goodsRequests.Requests(r.Context(), listDays(r))
 	if e != nil {
 		writeServiceError(w, r, e)
 		return
@@ -100,6 +110,47 @@ func (h *Handler) changeGoodsRequest(w http.ResponseWriter, r *http.Request, cha
 		return
 	}
 	v, e := change(r.Context(), id, user)
+	if e != nil {
+		writeServiceError(w, r, e)
+		return
+	}
+	resourceResponse(w, r, v)
+}
+
+// GoodsRequestStores gives the stores with their managers, the managers of the department and the user asking.
+func (h *Handler) GoodsRequestStores(w http.ResponseWriter, r *http.Request) {
+	user, ok := claimsUser(w, r)
+	if !ok {
+		return
+	}
+	v, e := h.goodsRequests.Stores(r.Context(), user)
+	if e != nil {
+		writeServiceError(w, r, e)
+		return
+	}
+	resourceResponse(w, r, v)
+}
+
+// SetStoreMerchandiser assigns a store to a manager of the department (null — not assigned).
+func (h *Handler) SetStoreMerchandiser(w http.ResponseWriter, r *http.Request) {
+	var in models.StoreMerchandiser
+	if !decodeRequest(w, r, &in) {
+		return
+	}
+	if e := h.goodsRequests.SetStoreMerchandiser(r.Context(), chi.URLParam(r, "store"), in.Merchandiser); e != nil {
+		writeServiceError(w, r, e)
+		return
+	}
+	resourceResponse(w, r, nil)
+}
+
+// GoodsRequestHistory lists the changes of a request, the oldest first.
+func (h *Handler) GoodsRequestHistory(w http.ResponseWriter, r *http.Request) {
+	id, ok := resourceID(w, r)
+	if !ok {
+		return
+	}
+	v, e := h.goodsRequests.History(r.Context(), id)
 	if e != nil {
 		writeServiceError(w, r, e)
 		return
