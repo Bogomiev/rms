@@ -3,6 +3,8 @@ package goodsrequest
 import (
 	"context"
 	"errors"
+	"fmt"
+	"reflect"
 	"testing"
 
 	"rms/internal/domain/models"
@@ -13,6 +15,7 @@ type fake struct {
 	kind    string
 	decided bool
 	asked   string
+	saved   models.RequestSettings
 }
 
 func (f *fake) GoodsRequests(context.Context, int, string) ([]models.Markdown, error) {
@@ -42,6 +45,21 @@ func (f *fake) UserHasApp(_ context.Context, user int64, _ string) (bool, error)
 }
 func (f *fake) GoodsRequestHistory(context.Context, int64) ([]models.RequestEvent, error) {
 	return nil, nil
+}
+func (f *fake) HoldGoodsRequest(context.Context, int64, int64, string) error { return nil }
+func (f *fake) SearchGoodsRequests(_ context.Context, id int64, document string, _ int, _ string) ([]models.Markdown, error) {
+	f.asked = fmt.Sprintf("%d|%s", id, document)
+	return nil, nil
+}
+func (f *fake) SearchStoreReturns(context.Context, string, int, string) ([]models.StoreReturn, error) {
+	return nil, nil
+}
+func (f *fake) GoodsRequestSettings(context.Context, int64) (*models.RequestSettings, error) {
+	return nil, nil
+}
+func (f *fake) SetGoodsRequestSettings(_ context.Context, _ int64, v models.RequestSettings) error {
+	f.saved = v
+	return nil
 }
 func (f *fake) StoreReturn(_ context.Context, id string, _ string) (models.StoreReturn, error) {
 	f.asked = id
@@ -117,6 +135,50 @@ func TestSetStoreMerchandiser(t *testing.T) {
 	}{{store, &other}, {store, &zero}, {"bad", &manager}, {"00000000-0000-0000-0000-000000000000", nil}} {
 		if err := s.SetStoreMerchandiser(context.Background(), c.store, c.user); !errors.Is(err, services.ErrInvalid) {
 			t.Errorf("%q: %v, want invalid", c.store, err)
+		}
+	}
+}
+
+// The office is told when a markdown nobody decided is approved automatically: 20 minutes after it was sent; not for the
+// ones taken over by the office, the decided ones, the returns and the write-offs.
+func TestWithAutoAt(t *testing.T) {
+	at := "2026-12-22T23:50:00"
+	list := withAutoAt([]models.Markdown{
+		{Kind: "markdown", Status: "pending", StatusAt: at}, {Kind: "markdown", Status: "pending", StatusAt: at, Manual: true},
+		{Kind: "return", Status: "pending", StatusAt: at}, {Kind: "markdown", Status: "approved", StatusAt: at},
+	})
+	for i, want := range []string{"2026-12-23T00:10:00", "", "", ""} {
+		if list[i].AutoAt != want {
+			t.Errorf("%d: %q, want %q", i, list[i].AutoAt, want)
+		}
+	}
+}
+
+// A number is searched as the number of a request and as a part of the number of a document without hyphens; a short
+// text is not a document, nothing to search for asks nothing.
+func TestSearch(t *testing.T) {
+	for q, want := range map[string]string{" 4107 ": "4107|4107", "12": "12|", "ВП-000918": "0|вп000918", "ВП": "", "-5": "", "": ""} {
+		f := &fake{}
+		if v, err := New(f, "UTC").Search(context.Background(), q); err != nil || f.asked != want || v.Requests == nil && want == "" {
+			t.Errorf("%q: asked %q, want %q (%v)", q, f.asked, want, err)
+		}
+	}
+}
+
+// The settings of a user: known stores and days only, the favourite stores once each.
+func TestSetSettings(t *testing.T) {
+	const store = "3a029ef2-b047-11f1-95f7-00155d1a2b22"
+	f := &fake{}
+	s := New(f, "UTC")
+	if err := s.SetSettings(context.Background(), 7, models.RequestSettings{Scope: "m12", Depth: 7, ShowDone: true, Favorites: []string{store, "3A029EF2-B047-11F1-95F7-00155D1A2B22"}}); err != nil {
+		t.Fatal(err)
+	}
+	if want := (models.RequestSettings{Scope: "m12", Depth: 7, ShowDone: true, Favorites: []string{store}}); !reflect.DeepEqual(f.saved, want) {
+		t.Fatalf("saved %+v", f.saved)
+	}
+	for _, in := range []models.RequestSettings{{Scope: "x", Depth: 3}, {Scope: "m0", Depth: 3}, {Scope: "my", Depth: 5}, {Depth: 3, Favorites: []string{"bad"}}} {
+		if err := s.SetSettings(context.Background(), 7, in); !errors.Is(err, services.ErrInvalid) {
+			t.Errorf("%+v: %v, want invalid", in, err)
 		}
 	}
 }

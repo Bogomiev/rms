@@ -38,10 +38,22 @@ func scanStoreReturn(row interface{ Scan(...any) error }) (models.StoreReturn, e
 // StoreReturns lists the return requests of all the stores: the active ones (not cancelled or completed) and those of
 // the last days, the newest first; those sent from the approved returns are among the requests (markdowns).
 func (s *Storage) StoreReturns(ctx context.Context, days int, tz string) ([]models.StoreReturn, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+storeReturnColumns+storeReturnFrom+`
+	return s.storeReturnList(ctx, "SELECT "+storeReturnColumns+storeReturnFrom+`
  WHERE (r.status NOT IN ('CANCELLED','COMPLETED') OR r.date >= CURRENT_TIMESTAMP - make_interval(days => $2))
  AND NOT EXISTS(SELECT 1 FROM markdowns m WHERE m.return_request_id=r.id)
  ORDER BY r.date DESC,r.id`, tz, days)
+}
+
+// SearchStoreReturns finds the returns made without a request by a part of their number of 1C (lower case, without
+// hyphens), however old they are.
+func (s *Storage) SearchStoreReturns(ctx context.Context, number string, limit int, tz string) ([]models.StoreReturn, error) {
+	return s.storeReturnList(ctx, "SELECT "+storeReturnColumns+storeReturnFrom+`
+ WHERE strpos(lower(replace(COALESCE(r.number,''),'-','')),$2)>0 AND NOT EXISTS(SELECT 1 FROM markdowns m WHERE m.return_request_id=r.id)
+ ORDER BY r.date DESC,r.id LIMIT $3`, tz, number, limit)
+}
+
+func (s *Storage) storeReturnList(ctx context.Context, query string, args ...any) ([]models.StoreReturn, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

@@ -144,3 +144,104 @@ func TestGoodsRequests(t *testing.T) {
 		t.Fatalf("approved again: %+v", v)
 	}
 }
+
+// The automatic approval of a pending markdown is stopped by the office; the settings of a user are kept; a request is
+// found by its number and by the number of its document, however old, with the others of the document.
+func TestGoodsRequestsHoldSearchSettings(t *testing.T) {
+	s := authTestStorage(t)
+	ctx := context.Background()
+	const tz = "UTC"
+	const store, product = "00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-0000000000a1"
+	const linked, free = "00000000-0000-0000-0000-0000000000c1", "00000000-0000-0000-0000-0000000000c2"
+	var user int64
+	if err := s.db.QueryRowContext(ctx, "INSERT INTO users(name,user_token,password) VALUES('Ковалёва','office','x') RETURNING id").Scan(&user); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO stores(id,code,name,address) VALUES('` + store + `','001','Первая','')`,
+		`INSERT INTO products(id,code,name,parent_id,marking_type,is_weight) VALUES('` + product + `','ЦБ-1','Форель х/к','00000000-0000-0000-0000-000000000000','',false)`,
+	} {
+		if _, err := s.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{linked, free} {
+		if _, err := s.db.Exec(`INSERT INTO return_request(id,store_id,date,status,number,manager,seller) VALUES($1,$2,now()-interval '200 days','COMPLETED',$3,$4,$1::uuid)`,
+			id, store, map[string]string{linked: "ВП-000918", free: "ВП-000777"}[id], user); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add := func(kind, status, document string, ret any) int64 {
+		var id int64
+		if err := s.db.QueryRowContext(ctx, `INSERT INTO markdowns(store_id,product_id,quantity,produced,expires,kind,status,document,return_request_id,created_by,created_at,status_by,status_at)
+ VALUES($1,$2,1,current_date-floor(random()*100000)::int-10,current_date+3,$3,$4,$5,$6::uuid,$7,(now() AT TIME ZONE 'UTC')-interval '200 days',$7,(now() AT TIME ZONE 'UTC')-interval '200 days') RETURNING id`,
+			store, product, kind, status, document, ret, user).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	markdown := add("markdown", "pending", "", nil)
+	first, second := add("return", "done", "", linked), add("return", "done", "", linked)
+	act, act2, other := add("writeoff", "done", "АС-7001", nil), add("writeoff", "done", "АС-7001", nil), add("writeoff", "done", "АС-9002", nil)
+
+	if err := s.HoldGoodsRequest(ctx, markdown, user, tz); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{markdown, first} {
+		if err := s.HoldGoodsRequest(ctx, id, user, tz); !errors.Is(err, storage.ErrConflict) {
+			t.Fatalf("hold %d: %v", id, err)
+		}
+	}
+	if err := s.HoldGoodsRequest(ctx, 999999, user, tz); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("hold unknown: %v", err)
+	}
+	if n, err := s.ApproveDueMarkdowns(ctx, 20*time.Minute, 30, tz); err != nil || n != 0 {
+		t.Fatalf("a held markdown is approved: %d %v", n, err)
+	}
+	if h, err := s.GoodsRequestHistory(ctx, markdown); err != nil || len(h) != 1 || h[0].Status != "held" || h[0].By != "Ковалёва" {
+		t.Fatalf("history: %+v %v", h, err)
+	}
+	if v, _ := s.Markdown(ctx, markdown, tz); v.Status != "pending" || !v.Manual || v.StatusAt != v.CreatedAt {
+		t.Fatalf("held: %+v", v)
+	}
+
+	if list, _ := s.GoodsRequests(ctx, 90, tz); len(list) != 1 {
+		t.Fatalf("the list holds the old ones: %d", len(list))
+	}
+	for _, c := range []struct {
+		id       int64
+		document string
+		want     []int64
+	}{{0, "вп000918", []int64{first, second}}, {first, "", []int64{first, second}}, {0, "ас7001", []int64{act, act2}}, {other, "", []int64{other}}, {0, "нет", nil}} {
+		list, err := s.SearchGoodsRequests(ctx, c.id, c.document, 100, tz)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[int64]bool{}
+		for _, v := range list {
+			got[v.ID] = true
+		}
+		if len(got) != len(c.want) {
+			t.Fatalf("%d %q: %v, want %v", c.id, c.document, got, c.want)
+		}
+		for _, id := range c.want {
+			if !got[id] {
+				t.Fatalf("%d %q: %v, want %v", c.id, c.document, got, c.want)
+			}
+		}
+	}
+	// A return linked to the requests is found among them, one made without a request — apart.
+	if list, err := s.SearchStoreReturns(ctx, "вп000", 100, tz); err != nil || len(list) != 1 || list[0].ID != free {
+		t.Fatalf("returns: %+v %v", list, err)
+	}
+
+	if v, err := s.GoodsRequestSettings(ctx, user); err != nil || v != nil {
+		t.Fatalf("settings before: %+v %v", v, err)
+	}
+	if err := s.SetGoodsRequestSettings(ctx, user, models.RequestSettings{Scope: "fav", Favorites: []string{store}, ShowDone: true, Depth: 14}); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := s.GoodsRequestSettings(ctx, user); err != nil || v == nil || v.Scope != "fav" || !v.ShowDone || v.Depth != 14 || len(v.Favorites) != 1 {
+		t.Fatalf("settings: %+v %v", v, err)
+	}
+}

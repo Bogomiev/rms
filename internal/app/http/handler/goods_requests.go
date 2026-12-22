@@ -21,6 +21,9 @@ type GoodsRequestService interface {
 	Stores(context.Context, int64) (models.RequestStores, error)
 	SetStoreMerchandiser(context.Context, string, *int64) error
 	History(context.Context, int64) ([]models.RequestEvent, error)
+	Hold(context.Context, int64, int64) (models.Markdown, error)
+	Search(context.Context, string) (models.RequestSearch, error)
+	SetSettings(context.Context, int64, models.RequestSettings) error
 }
 
 // listDays is the period of a list asked by ?days= (RMS keeps it within its bounds; 0 — the default).
@@ -98,6 +101,38 @@ func (h *Handler) CheckGoodsRequest(w http.ResponseWriter, r *http.Request) {
 // RevokeGoodsRequest cancels the approval of a request: it is pending again.
 func (h *Handler) RevokeGoodsRequest(w http.ResponseWriter, r *http.Request) {
 	h.changeGoodsRequest(w, r, h.goodsRequests.Revoke)
+}
+
+// HoldGoodsRequest stops the automatic approval of a pending markdown.
+func (h *Handler) HoldGoodsRequest(w http.ResponseWriter, r *http.Request) {
+	h.changeGoodsRequest(w, r, h.goodsRequests.Hold)
+}
+
+// SearchGoodsRequests finds the requests and the returns by a number (?q=), however old they are.
+func (h *Handler) SearchGoodsRequests(w http.ResponseWriter, r *http.Request) {
+	v, e := h.goodsRequests.Search(r.Context(), r.URL.Query().Get("q"))
+	if e != nil {
+		writeServiceError(w, r, e)
+		return
+	}
+	resourceResponse(w, r, v)
+}
+
+// SetGoodsRequestSettings replaces the settings of the user in «Заявки».
+func (h *Handler) SetGoodsRequestSettings(w http.ResponseWriter, r *http.Request) {
+	user, ok := claimsUser(w, r)
+	if !ok {
+		return
+	}
+	var in models.RequestSettings
+	if !decodeRequest(w, r, &in) {
+		return
+	}
+	if e := h.goodsRequests.SetSettings(r.Context(), user, in); e != nil {
+		writeServiceError(w, r, e)
+		return
+	}
+	resourceResponse(w, r, nil)
 }
 
 func (h *Handler) changeGoodsRequest(w http.ResponseWriter, r *http.Request, change func(context.Context, int64, int64) (models.Markdown, error)) {
