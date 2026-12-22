@@ -6,13 +6,18 @@ package goodsrequest
 
 import (
 	"context"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
 
 	"rms/internal/domain/models"
 	"rms/internal/services"
+	"rms/internal/services/markdown"
 )
 
 type Storage interface {
@@ -27,11 +32,28 @@ type Storage interface {
 	SetStoreMerchandiser(context.Context, string, *int64) error
 	UserHasApp(context.Context, int64, string) (bool, error)
 	GoodsRequestHistory(context.Context, int64) ([]models.RequestEvent, error)
+	HoldGoodsRequest(context.Context, int64, int64, string) error
+	SearchGoodsRequests(context.Context, int64, string, int, string) ([]models.Markdown, error)
+	SearchStoreReturns(context.Context, string, int, string) ([]models.StoreReturn, error)
+	GoodsRequestSettings(context.Context, int64) (*models.RequestSettings, error)
+	SetGoodsRequestSettings(context.Context, int64, models.RequestSettings) error
 }
 
 // The list holds the active requests and those changed in the last days: listDays at least, maxDays at most (the
 // office shows the finished ones of up to 90 days).
 const listDays, maxDays, maxMessage = 30, 90, 1000
+
+// The search by a number finds searchLimit requests at most; a part of the number of a document has minDocument
+// characters at least.
+const searchLimit, minDocument, maxQuery = 100, 3, 100
+
+// The days of the finished requests a user chooses; the stores they show; the favourite stores at most.
+var (
+	depths       = []int{1, 3, 7, 14, 30, 90}
+	scopePattern = regexp.MustCompile(`^(|my|fav|none|all|m[1-9]\d{0,17})$`)
+)
+
+const maxFavorites = 1000
 
 // listPeriod is the period of a list asked: listDays by default, maxDays at most.
 func listPeriod(days int) int {
@@ -64,16 +86,91 @@ func (s *Service) Return(ctx context.Context, id string) (models.StoreReturn, er
 
 func (s *Service) Requests(ctx context.Context, days int) ([]models.Markdown, error) {
 	v, e := s.storage.GoodsRequests(ctx, listPeriod(days), s.timezone)
-	return v, services.PersonnelError(e)
+	return withAutoAt(v), services.PersonnelError(e)
 }
 
-// Stores gives the stores with their managers, the managers of the department and the user asking.
+// withAutoAt tells the office when RMS approves the pending markdowns automatically: those of a store nobody decided,
+// markdown.AutoApproveAfter after they were sent, unless the office took them over (manual).
+func withAutoAt(list []models.Markdown) []models.Markdown {
+	const moment = "2006-01-02T15:04:05"
+	for i := range list {
+		v := &list[i]
+		if v.Status != "pending" || v.Kind != models.RequestMarkdown || v.Manual {
+			continue
+		}
+		if at, err := time.Parse(moment, v.StatusAt); err == nil {
+			v.AutoAt = at.Add(markdown.AutoApproveAfter).Format(moment)
+		}
+	}
+	return list
+}
+
+// request is a request as it is now, for the answer of an action.
+func (s *Service) request(ctx context.Context, id int64) (models.Markdown, error) {
+	v, e := s.storage.Markdown(ctx, id, s.timezone)
+	return withAutoAt([]models.Markdown{v})[0], services.PersonnelError(e)
+}
+
+// Search finds the requests and the returns by the number of a request or a part of the number of a document (with
+// hyphens or without), however old: the lists keep the finished ones of the last days only.
+func (s *Service) Search(ctx context.Context, query string) (models.RequestSearch, error) {
+	out := models.RequestSearch{Requests: []models.Markdown{}, Returns: []models.StoreReturn{}}
+	query = strings.TrimSpace(query)
+	if utf8.RuneCountInString(query) > maxQuery {
+		return out, services.ErrInvalid
+	}
+	id, _ := strconv.ParseInt(query, 10, 64)
+	id = max(id, 0)
+	document := strings.ToLower(strings.ReplaceAll(query, "-", ""))
+	if utf8.RuneCountInString(document) < minDocument {
+		document = ""
+	}
+	if id == 0 && document == "" {
+		return out, nil
+	}
+	requests, e := s.storage.SearchGoodsRequests(ctx, id, document, searchLimit, s.timezone)
+	if e != nil {
+		return out, services.PersonnelError(e)
+	}
+	out.Requests = withAutoAt(requests)
+	if document != "" {
+		if out.Returns, e = s.storage.SearchStoreReturns(ctx, document, searchLimit, s.timezone); e != nil {
+			return out, services.PersonnelError(e)
+		}
+	}
+	return out, nil
+}
+
+// SetSettings replaces the settings of a user in «Заявки».
+func (s *Service) SetSettings(ctx context.Context, user int64, in models.RequestSettings) error {
+	if user <= 0 || !scopePattern.MatchString(in.Scope) || !slices.Contains(depths, in.Depth) || len(in.Favorites) > maxFavorites {
+		return services.ErrInvalid
+	}
+	favorites := make([]string, 0, len(in.Favorites))
+	for _, v := range in.Favorites {
+		id, err := uuid.Parse(v)
+		if err != nil || id == uuid.Nil {
+			return services.ErrInvalid
+		}
+		if !slices.Contains(favorites, id.String()) {
+			favorites = append(favorites, id.String())
+		}
+	}
+	in.Favorites = favorites
+	return services.PersonnelError(s.storage.SetGoodsRequestSettings(ctx, user, in))
+}
+
+// Stores gives the stores with their managers, the managers of the department and the user asking with their settings.
 func (s *Service) Stores(ctx context.Context, me int64) (models.RequestStores, error) {
 	stores, managers, e := s.storage.GoodsRequestStores(ctx)
 	if e != nil {
 		return models.RequestStores{}, services.PersonnelError(e)
 	}
-	return models.RequestStores{Stores: stores, Managers: managers, Me: me}, nil
+	settings, e := s.storage.GoodsRequestSettings(ctx, me)
+	if e != nil {
+		return models.RequestStores{}, services.PersonnelError(e)
+	}
+	return models.RequestStores{Stores: stores, Managers: managers, Me: me, Settings: settings}, nil
 }
 
 // SetStoreMerchandiser assigns a store to a manager — a user given the application — or leaves it not assigned (nil).
@@ -124,8 +221,18 @@ func (s *Service) Decide(ctx context.Context, id int64, approve bool, in models.
 	if e = s.storage.DecideGoodsRequest(ctx, id, approve, in.Discount, in.Message, user, s.timezone); e != nil {
 		return models.Markdown{}, services.PersonnelError(e)
 	}
-	v, e = s.storage.Markdown(ctx, id, s.timezone)
-	return v, services.PersonnelError(e)
+	return s.request(ctx, id)
+}
+
+// Hold stops the automatic approval of a pending markdown: the office decides it.
+func (s *Service) Hold(ctx context.Context, id, user int64) (models.Markdown, error) {
+	if id <= 0 || user <= 0 {
+		return models.Markdown{}, services.ErrInvalid
+	}
+	if e := s.storage.HoldGoodsRequest(ctx, id, user, s.timezone); e != nil {
+		return models.Markdown{}, services.PersonnelError(e)
+	}
+	return s.request(ctx, id)
 }
 
 // Revoke cancels the approval of a request (automatic or by the office): it is pending again and waits for the office.
@@ -136,8 +243,7 @@ func (s *Service) Revoke(ctx context.Context, id, user int64) (models.Markdown, 
 	if e := s.storage.RevokeGoodsRequest(ctx, id, user, s.timezone); e != nil {
 		return models.Markdown{}, services.PersonnelError(e)
 	}
-	v, e := s.storage.Markdown(ctx, id, s.timezone)
-	return v, services.PersonnelError(e)
+	return s.request(ctx, id)
 }
 
 // Check marks a markdown approved automatically as checked by the office.
@@ -148,6 +254,5 @@ func (s *Service) Check(ctx context.Context, id, user int64) (models.Markdown, e
 	if e := s.storage.CheckGoodsRequest(ctx, id, user, s.timezone); e != nil {
 		return models.Markdown{}, services.PersonnelError(e)
 	}
-	v, e := s.storage.Markdown(ctx, id, s.timezone)
-	return v, services.PersonnelError(e)
+	return s.request(ctx, id)
 }

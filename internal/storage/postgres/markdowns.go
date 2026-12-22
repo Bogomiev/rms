@@ -233,8 +233,12 @@ func (s *Storage) MarkdownPhoto(ctx context.Context, id string) (models.Markdown
 // GoodsRequests lists the requests of the stores for «АРМ товароведа»: the pending and approved ones and those changed
 // in the last days, the newest first.
 func (s *Storage) GoodsRequests(ctx context.Context, days int, tz string) ([]models.Markdown, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+markdownColumns+markdownFrom+` WHERE m.status IN ('pending','approved')
+	return s.markdownList(ctx, "SELECT "+markdownColumns+markdownFrom+` WHERE m.status IN ('pending','approved')
  OR m.status_at >= `+markdownNow("$1")+` - make_interval(days => $2) ORDER BY m.created_at DESC,m.id DESC`, tz, days)
+}
+
+func (s *Storage) markdownList(ctx context.Context, query string, args ...any) ([]models.Markdown, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -264,6 +268,41 @@ func (s *Storage) DecideGoodsRequest(ctx context.Context, id int64, approve bool
 // the message and the check, and waits for the office (no automatic approval). A request not approved is a conflict.
 func (s *Storage) RevokeGoodsRequest(ctx context.Context, id, user int64, tz string) error {
 	return s.changeMarkdown(ctx, id, []string{"approved"}, ",discount=NULL,decision='',checked_by=NULL,checked_at=NULL,manual=true", nil, "pending", user, tz)
+}
+
+// HoldGoodsRequest stops the automatic approval of a pending markdown: it waits for the office. Another request (decided,
+// stopped already, a return or a write-off) is a conflict.
+func (s *Storage) HoldGoodsRequest(ctx context.Context, id, user int64, tz string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var open bool
+	if err = tx.QueryRowContext(ctx, "SELECT status='pending' AND kind='markdown' AND NOT manual FROM markdowns WHERE id=$1 FOR UPDATE", id).Scan(&open); err != nil {
+		return personnelError(err)
+	}
+	if !open {
+		return storage.ErrConflict
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE markdowns SET manual=true WHERE id=$1", id); err != nil {
+		return personnelError(err)
+	}
+	if err = markdownHistory(ctx, tx, id, "held", user, tz); err != nil {
+		return err
+	}
+	return personnelError(tx.Commit())
+}
+
+// SearchGoodsRequests finds the requests by the number of the request (id, 0 — none) or a part of the number of the
+// document (document: lower case, without hyphens; empty — none), however old they are, with the other requests of the
+// same documents.
+func (s *Storage) SearchGoodsRequests(ctx context.Context, id int64, document string, limit int, tz string) ([]models.Markdown, error) {
+	return s.markdownList(ctx, `WITH hit AS (SELECT m.store_id,m.id,m.return_request_id,m.document FROM markdowns m LEFT JOIN return_request rr ON rr.id=m.return_request_id
+ WHERE m.id=$2 OR ($3<>'' AND strpos(lower(replace(CASE WHEN m.return_request_id IS NULL THEN m.document ELSE COALESCE(rr.number,'') END,'-','')),$3)>0)
+ ORDER BY m.id DESC LIMIT $4) SELECT `+markdownColumns+markdownFrom+` WHERE m.id IN (SELECT id FROM hit)
+ OR m.return_request_id IN (SELECT return_request_id FROM hit WHERE return_request_id IS NOT NULL)
+ OR (m.kind='writeoff' AND m.document<>'' AND (m.store_id,m.document) IN (SELECT store_id,document FROM hit)) ORDER BY m.created_at DESC,m.id DESC`, tz, id, document, limit)
 }
 
 // CheckGoodsRequest marks a markdown approved automatically as checked by the office; another one is a conflict.

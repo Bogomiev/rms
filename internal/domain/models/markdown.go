@@ -38,6 +38,9 @@ type Markdown struct {
 	CheckedAt string `json:"checked_at"`
 	// Manual: the office cancelled its approval — it waits for the office, RMS does not approve it automatically.
 	Manual bool `json:"manual"`
+	// AutoAt: when RMS approves the pending markdown automatically if the office does not decide it (a moment of RMS);
+	// given to the office only, the store is not told that the approval is automatic.
+	AutoAt string `json:"auto_at,omitempty"`
 	// Marked: the product is marked (Честный ЗНАК); Marks — the marking codes of its units sent with the request.
 	Marked bool     `json:"marked"`
 	Marks  []string `json:"marks"`
@@ -112,11 +115,28 @@ type MarkdownPhoto struct {
 
 // RequestStores is the assignment of the stores in «АРМ товароведа»: the stores (the archived and those closed in 1C
 // left out) with their managers, the managers of the department (the users given the application and those assigned)
-// and the user asking.
+// and the user asking with their settings (nil — not changed yet).
 type RequestStores struct {
 	Stores   []RequestStore   `json:"stores"`
 	Managers []RequestManager `json:"managers"`
 	Me       int64            `json:"me"`
+	Settings *RequestSettings `json:"settings"`
+}
+
+// RequestSettings are the personal settings of a user in «Заявки»: whose stores are shown (my, fav, none, all, m<id> of
+// a manager; empty — not chosen), the favourite stores, whether the finished requests are shown and for how many days.
+type RequestSettings struct {
+	Scope     string   `json:"scope"`
+	Favorites []string `json:"favorites"`
+	ShowDone  bool     `json:"show_done"`
+	Depth     int      `json:"depth"`
+}
+
+// RequestSearch is what the number of a request or of a document finds, however old: the requests (with the others of
+// the same document) and the returns of 1C made without a request.
+type RequestSearch struct {
+	Requests []Markdown    `json:"requests"`
+	Returns  []StoreReturn `json:"returns"`
 }
 
 // RequestStore is a store with the manager handling its requests (nil — not assigned).
@@ -138,7 +158,7 @@ type StoreMerchandiser struct {
 	Merchandiser *int64 `json:"merchandiser_id"`
 }
 
-// RequestEvent is a change of a request: the status it got, who changed it (empty — RMS) and when (a moment of RMS).
+// RequestEvent is a change of a request: the status it got (held — the automatic approval was stopped), who changed it (empty — RMS) and when (a moment of RMS).
 type RequestEvent struct {
 	Status string `json:"status"`
 	By     string `json:"by"`

@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 
 	"rms/internal/domain/models"
 )
@@ -51,6 +52,31 @@ func (s *Storage) GoodsRequestStores(ctx context.Context) ([]models.RequestStore
 // SetStoreMerchandiser assigns a store to a manager (nil — not assigned); an unknown store is not found.
 func (s *Storage) SetStoreMerchandiser(ctx context.Context, store string, user *int64) error {
 	return affected(s.db.ExecContext(ctx, "UPDATE stores SET merchandiser_id=$2 WHERE id=$1::uuid", store, user))
+}
+
+// GoodsRequestSettings gives the settings of a user in «Заявки» (nil — not changed yet).
+func (s *Storage) GoodsRequestSettings(ctx context.Context, user int64) (*models.RequestSettings, error) {
+	var raw []byte
+	if err := s.db.QueryRowContext(ctx, "SELECT merchandiser_settings FROM users WHERE id=$1", user).Scan(&raw); err != nil {
+		return nil, personnelError(err)
+	}
+	if raw == nil {
+		return nil, nil
+	}
+	var v models.RequestSettings
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
+// SetGoodsRequestSettings replaces the settings of a user in «Заявки».
+func (s *Storage) SetGoodsRequestSettings(ctx context.Context, user int64, v models.RequestSettings) error {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return affected(s.db.ExecContext(ctx, "UPDATE users SET merchandiser_settings=$2::jsonb WHERE id=$1", user, string(raw)))
 }
 
 // GoodsRequestHistory lists the changes of a request, the oldest first.
