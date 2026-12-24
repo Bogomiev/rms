@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -43,6 +44,11 @@ type Service struct {
 	inventory Inventory
 	sales     SalesRepository
 	receipts  ReceiptsRepository
+	// salesMu keeps a response of GetSales from being saved over a later one: SyncSales and ResyncOrders both remove the
+	// orders absent from their responses.
+	salesMu sync.Mutex
+	// monthRead — ResyncOrders has read the month since the start of the server.
+	monthRead bool
 	baseURL   string
 	client    *http.Client
 	stores    Stores
