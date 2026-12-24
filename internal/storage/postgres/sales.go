@@ -13,8 +13,10 @@ import (
 	"github.com/lib/pq"
 )
 
-// SaveSales replaces all items for each order and receipt represented in the response.
-func (s *Storage) SaveSales(ctx context.Context, sales models.Sales) error {
+// SaveSales replaces all items for each order and receipt represented in the response. since is the start of the period
+// the response was asked for ("2006-01-02T15:04:05", the time of 1C): 1C stops sending a cancelled order, so the orders
+// created in the period and absent from the response are removed. A response without orders removes nothing.
+func (s *Storage) SaveSales(ctx context.Context, sales models.Sales, since string) error {
 	deliveryDates := make([]string, len(sales.Orders))
 	for i := range sales.Orders {
 		date, err := time.Parse("02.01.2006", sales.Orders[i].DeliveryDate)
@@ -31,7 +33,7 @@ func (s *Storage) SaveSales(ctx context.Context, sales models.Sales) error {
 	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(714206916)"); err != nil {
 		return err
 	}
-	if err := saveSalesRows(ctx, tx, "ecom_orders", `target.id IS NOT DISTINCT FROM incoming.id`,
+	if err := saveSalesRows(ctx, tx, "ecom_orders", `target.id = incoming.id`,
 		[]string{"id", "number", "source", "external_id", "store_id", "shipment_store_name", "status", "address", "delivery_method", "order_created_at", "delivery_date", "delivery_time", "delivery_time_by", "comment", "number_items", "amount"}, len(sales.Orders), func(i int) []any {
 			row := sales.Orders[i]
 			return []any{row.ID, row.Number, row.Source, row.ExternalID, row.StoreID, row.ShipmentStoreName, row.Status, row.Address, row.DeliveryMethod, row.OrderCreatedAt, deliveryDates[i], row.DeliveryTime, row.DeliveryTimeBy, row.Comment, row.NumberItems, row.Amount.String()}
@@ -57,7 +59,14 @@ func (s *Storage) SaveSales(ctx context.Context, sales models.Sales) error {
 		}); err != nil {
 		return fmt.Errorf("save ecom_order_items: %w", err)
 	}
-	if err := saveSalesRows(ctx, tx, "receipts", `target.id IS NOT DISTINCT FROM incoming.id`,
+	if len(sales.Orders) > 0 {
+		if _, err := tx.ExecContext(ctx, `WITH gone AS (DELETE FROM ecom_orders WHERE order_created_at >= $1::timestamp
+ AND id NOT IN (SELECT id FROM ecom_orders_incoming) RETURNING id)
+ DELETE FROM ecom_order_items WHERE order_id IN (SELECT id FROM gone)`, since); err != nil {
+			return fmt.Errorf("remove the orders gone from 1C: %w", err)
+		}
+	}
+	if err := saveSalesRows(ctx, tx, "receipts", `target.id = incoming.id`,
 		[]string{"id", "number", "date", "store_id", "cash_register_receipt_number", "shift_date", "shift_number", "cashier", "number_items", "amount"}, len(sales.Receipts), func(i int) []any {
 			row := sales.Receipts[i]
 			return []any{row.ID, row.Number, row.Date, row.StoreID, row.CashRegisterReceiptNumber, shiftDate(row.ShiftDate), row.ShiftNumber, row.Cashier, row.NumberItems, row.Amount.String()}

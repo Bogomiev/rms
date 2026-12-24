@@ -105,6 +105,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return productService.SyncGoods(ctx, oneCService)
 	}, queueJob, returns.SyncActiveStatuses, func(ctx context.Context) error {
 		return oneCService.SyncSales(ctx, time.Now().In(location))
+	}, func(ctx context.Context) error {
+		return oneCService.ResyncOrders(ctx, time.Now().In(location))
 	}, markdownApproveJob(log, markdowns), func(ctx context.Context) error {
 		return oneCService.SyncGoodsReceipts(ctx, func() time.Time { return time.Now().In(location) })
 	}, supplyEnsureJob(log, supplies))

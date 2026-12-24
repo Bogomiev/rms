@@ -16,7 +16,7 @@ type storeSyncer interface {
 	SyncStocks(context.Context) error
 }
 
-func newScheduler(ctx context.Context, log *slog.Logger, cfg scheduler.Config, db sessionCleaner, oneC storeSyncer, prices *price.Service, goodsJob, queueJob, returnStatusJob, salesJob, markdownJob, receiptsJob, suppliesJob scheduler.Job) (*scheduler.Scheduler, error) {
+func newScheduler(ctx context.Context, log *slog.Logger, cfg scheduler.Config, db sessionCleaner, oneC storeSyncer, prices *price.Service, goodsJob, queueJob, returnStatusJob, salesJob, ordersJob, markdownJob, receiptsJob, suppliesJob scheduler.Job) (*scheduler.Scheduler, error) {
 	registry := map[string]scheduler.Job{
 		"session_cleanup":   sessionCleanupJob(log, db),
 		"store_sync":        oneC.SyncStores,
@@ -38,6 +38,12 @@ func newScheduler(ctx context.Context, log *slog.Logger, cfg scheduler.Config, d
 	registry["sales_sync"] = salesJob
 	if _, exists := jobs["sales_sync"]; !exists {
 		jobs["sales_sync"] = scheduler.JobConfig{Enabled: true, Schedule: "*/30 * * * *", Timeout: 5 * time.Minute}
+	}
+	// The e-com orders of the last days once more, at night: those cancelled later than sales_sync looks back (see
+	// onec.ResyncOrders). Between the runs of sales_sync: they wait for each other.
+	registry["orders_resync"] = ordersJob
+	if _, exists := jobs["orders_resync"]; !exists {
+		jobs["orders_resync"] = scheduler.JobConfig{Enabled: true, Schedule: "35 4 * * *", Timeout: 20 * time.Minute}
 	}
 	registry["markdown_approve"] = markdownJob
 	// «Хозснабжение»: the windows of the weekly schedule ahead and the requests of the windows open today. Often, so that a

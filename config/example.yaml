@@ -41,6 +41,10 @@ scheduler:
       enabled: true
       schedule: "*/30 * * * *"
       timeout: 5m
+    orders_resync:
+      enabled: true
+      schedule: "35 4 * * *"
+      timeout: 20m
     markdown_approve:
       enabled: true
       schedule: "@every 1m"
