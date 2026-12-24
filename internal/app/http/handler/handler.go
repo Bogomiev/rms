@@ -47,6 +47,7 @@ type Handler struct {
 	pricing           PricingService
 	salesPlans        SalesPlanService
 	motivation        MotivationService
+	supplies          SupplyService
 	territory         TerritoryService
 	storeDirectory    StoreDirectoryService
 	franchise         FranchiseService

@@ -52,6 +52,7 @@ type Dependencies struct {
 	Pricing     hdlr.PricingService
 	SalesPlans  hdlr.SalesPlanService
 	Motivation  hdlr.MotivationService
+	Supplies    hdlr.SupplyService
 	Territory   hdlr.TerritoryService
 	StoreDir    hdlr.StoreDirectoryService
 	Franchise   hdlr.FranchiseService
@@ -87,6 +88,7 @@ func New(cfg Config, deps Dependencies) *App {
 	handler.ConfigurePricing(deps.Pricing)
 	handler.ConfigureSalesPlans(deps.SalesPlans)
 	handler.ConfigureMotivation(deps.Motivation)
+	handler.ConfigureSupplies(deps.Supplies)
 	handler.ConfigureTerritory(deps.Territory)
 	handler.ConfigureStoreDirectory(deps.StoreDir)
 	handler.ConfigureFranchise(deps.Franchise)
@@ -218,6 +220,56 @@ func New(cfg Config, deps Dependencies) *App {
 			r.Delete("/{id}", handler.DeleteMotivation)
 			r.Get("/products", handler.MotivationProducts)
 			r.Post("/files", handler.AddMotivationFile)
+		})
+	})
+	// «Хозснабжение»: the requests of the stores for stationery and household goods. The office — for admins and the roles
+	// given «Хозснабжение»; the tile of a store and the photos — for any signed-in user; the picking — for the roles given it.
+	router.Route("/supplies", func(r chi.Router) {
+		r.Use(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth))
+		r.Get("/items/{id}/photo", handler.SupplyPhoto)
+		r.Get("/store", handler.SupplyStore)
+		r.Put("/store/{id}/draft", handler.SupplyDraft(false))
+		r.Put("/store/{id}/submit", handler.SupplyDraft(true))
+		r.Put("/store/{id}/edit", handler.EditSupplyRequest)
+		r.Put("/store/{id}/accept", handler.AcceptSupplyRequest)
+		r.Group(func(r chi.Router) {
+			r.Use(handler.AppAccess(models.AppSuppliesPicking))
+			r.Get("/picking", handler.SupplyQueue)
+			r.Get("/picking/{id}", handler.FindSupplyRequest)
+			r.Put("/picking/{id}/lines/{item}", handler.MarkSupplyLine)
+			r.Put("/picking/{id}/ship", handler.ShipSupplyRequest)
+			r.Put("/picking/{id}/undo", handler.UndoSupplyRequest)
+		})
+		r.Group(func(r chi.Router) {
+			r.Use(handler.AppAccess(models.AppSupplies))
+			r.Get("/setup", handler.SupplySetup)
+			r.Post("/categories", handler.SaveSupplyCategory)
+			r.Put("/categories/{id}", handler.SaveSupplyCategory)
+			r.Put("/categories/{id}/move", handler.MoveSupplyCategory)
+			r.Delete("/categories/{id}", handler.DeleteSupplyCategory)
+			r.Post("/items", handler.SaveSupplyItem)
+			r.Put("/items/{id}", handler.SaveSupplyItem)
+			r.Put("/items/{id}/settings", handler.PatchSupplyItem)
+			r.Delete("/items/{id}", handler.DeleteSupplyItem)
+			r.Post("/groups", handler.SaveSupplyGroup)
+			r.Put("/groups/{id}", handler.SaveSupplyGroup)
+			r.Put("/groups/{id}/restore", handler.RestoreSupplyDay)
+			r.Delete("/groups/{id}", handler.DeleteSupplyGroup)
+			r.Get("/schedule", handler.SupplySchedule)
+			r.Post("/windows", handler.SaveSupplyWindow)
+			r.Put("/windows/{id}", handler.SaveSupplyWindow)
+			r.Delete("/windows/{id}", handler.DeleteSupplyWindow)
+			r.Get("/requests", handler.SupplyRequests)
+			r.Post("/requests", handler.CreateSupplyRequest)
+			r.Put("/requests/next", handler.SupplyNext)
+			r.Post("/requests/print", handler.SupplyPrint)
+			r.Get("/requests/{id}", handler.SupplyRequest)
+			r.Delete("/requests/{id}", handler.DeleteSupplyRequest)
+			r.Put("/requests/{id}/line", handler.SetSupplyLine)
+			r.Put("/requests/{id}/submit", handler.SubmitSupplyRequest)
+			r.Put("/requests/{id}/back", handler.BackSupplyRequest)
+			r.Put("/requests/{id}/return", handler.ReturnSupplyRequest)
+			r.Put("/requests/{id}/extend", handler.ExtendSupplyRequest)
 		})
 	})
 	// The sales of a store today and yesterday against the plan, for the dashboard widget (any signed-in user).

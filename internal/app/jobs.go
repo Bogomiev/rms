@@ -16,7 +16,7 @@ type storeSyncer interface {
 	SyncStocks(context.Context) error
 }
 
-func newScheduler(ctx context.Context, log *slog.Logger, cfg scheduler.Config, db sessionCleaner, oneC storeSyncer, prices *price.Service, goodsJob, queueJob, returnStatusJob, salesJob, markdownJob, receiptsJob scheduler.Job) (*scheduler.Scheduler, error) {
+func newScheduler(ctx context.Context, log *slog.Logger, cfg scheduler.Config, db sessionCleaner, oneC storeSyncer, prices *price.Service, goodsJob, queueJob, returnStatusJob, salesJob, markdownJob, receiptsJob, suppliesJob scheduler.Job) (*scheduler.Scheduler, error) {
 	registry := map[string]scheduler.Job{
 		"session_cleanup":   sessionCleanupJob(log, db),
 		"store_sync":        oneC.SyncStores,
@@ -40,6 +40,12 @@ func newScheduler(ctx context.Context, log *slog.Logger, cfg scheduler.Config, d
 		jobs["sales_sync"] = scheduler.JobConfig{Enabled: true, Schedule: "*/30 * * * *", Timeout: 5 * time.Minute}
 	}
 	registry["markdown_approve"] = markdownJob
+	// «Хозснабжение»: the windows of the weekly schedule ahead and the requests of the windows open today. Often, so that a
+	// store has its form from the beginning of the day; a run with nothing to add changes nothing.
+	registry["supplies_open"] = suppliesJob
+	if _, exists := jobs["supplies_open"]; !exists {
+		jobs["supplies_open"] = scheduler.JobConfig{Enabled: true, Schedule: "*/10 * * * *", Timeout: time.Minute}
+	}
 	// The receipts of goods of the stores (the task «Приёмка» of «АРМ ТУ»): every 10 minutes in the working hours, the
 	// stores one by one (see onec.SyncGoodsReceipts).
 	registry["goods_receipts_sync"] = receiptsJob
@@ -92,6 +98,24 @@ func sellerCloseJob(log *slog.Logger, closer sellerCloser, tz string) scheduler.
 		}
 		if count > 0 {
 			log.Info("sellers gone out at the end of the day", "count", count)
+		}
+		return nil
+	}
+}
+
+type supplyEnsurer interface {
+	Ensure(context.Context) (int64, error)
+}
+
+// supplyEnsureJob opens the requests of «Хозснабжение» by the schedule.
+func supplyEnsureJob(log *slog.Logger, supplies supplyEnsurer) scheduler.Job {
+	return func(ctx context.Context) error {
+		count, err := supplies.Ensure(ctx)
+		if err != nil {
+			return err
+		}
+		if count > 0 {
+			log.Info("supply requests opened by the schedule", "count", count)
 		}
 		return nil
 	}

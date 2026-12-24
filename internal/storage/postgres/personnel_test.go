@@ -48,8 +48,8 @@ func TestPersonnelLifecycle(t *testing.T) {
 	}
 
 	roleList, err := roles.RoleList(ctx, models.UserPage{Limit: 50})
-	// Migrations seed admin, marketing for stoppers and store; the test adds store again.
-	if err != nil || len(roleList) != 3 || roleList[len(roleList)-1].Name != "store" {
+	// Migrations seed admin, marketing for stoppers, store and supplies-picker; the test adds store again.
+	if err != nil || len(roleList) != 4 || roleList[len(roleList)-1].Name != "store" {
 		t.Fatal("roles list", roleList, err)
 	}
 	roleRecord, err := roles.RoleByID(ctx, roleID)
@@ -57,8 +57,8 @@ func TestPersonnelLifecycle(t *testing.T) {
 		t.Fatal("role record", roleRecord, err)
 	}
 	positionList, err := positions.PositionList(ctx, models.UserPage{Limit: 50})
-	// Seeded positions: admin, seller and manager; the test adds Cashier and Manager.
-	if err != nil || len(positionList) != 5 || len(positionList[3].Roles) != 1 || len(positionList[4].Roles) != 1 {
+	// Seeded positions: admin, seller, manager and supplies-picker; the test adds Cashier and Manager.
+	if err != nil || len(positionList) != 6 || len(positionList[4].Roles) != 1 || len(positionList[5].Roles) != 1 {
 		t.Fatal("positions list", positionList, err)
 	}
 	if err = roles.DeleteRole(ctx, roleID); !errors.Is(err, services.ErrConflict) {
