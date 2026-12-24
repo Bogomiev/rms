@@ -34,9 +34,13 @@ const (
 	AppPricing = "pricing"
 	// AppFranchise is «АРМ УФ» (the manager of a franchise): the monitoring of the stores of the owner given to the user.
 	AppFranchise = "franchise"
+	// AppSupplies is «Хозснабжение»: the office side of the requests for stationery and household goods.
+	AppSupplies = "supplies"
+	// AppSuppliesPicking is the picking of these requests by the warehouse (a page of its own, not in the office panel).
+	AppSuppliesPicking = "supplies-picking"
 )
 
-var RoleApps = []string{AppStore, AppStoppers, AppTerritory, AppEquipment, AppSalesPlans, AppMerchandiser, AppPricing, AppFranchise}
+var RoleApps = []string{AppStore, AppStoppers, AppTerritory, AppEquipment, AppSalesPlans, AppMerchandiser, AppPricing, AppFranchise, AppSupplies, AppSuppliesPicking}
 
 // Position is a position of the users: Name — its code (RMS knows the admin position by it), Title — for people.
 type Position struct {
