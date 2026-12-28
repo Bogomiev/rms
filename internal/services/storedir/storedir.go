@@ -38,6 +38,7 @@ type Storage interface {
 	StoreDirectory(context.Context) (models.StoreDirectory, error)
 	DirectoryStores(context.Context, []string) ([]models.DirectoryStore, error)
 	PatchStores(context.Context, []string, models.StorePatch) error
+	StoreTesting(context.Context, string) (bool, error)
 	StoreOwners(context.Context) ([]models.StoreOwner, error)
 	SaveStoreOwner(context.Context, models.StoreOwner) (models.StoreOwner, error)
 	DeleteStoreOwner(context.Context, int64) error
@@ -80,6 +81,16 @@ func (s *Service) PatchStores(ctx context.Context, ids []string, p models.StoreP
 	return v, services.PersonnelError(err)
 }
 
+// Testing tells the site of a store whether it is a testing one: it shows what is hidden from the other stores.
+func (s *Service) Testing(ctx context.Context, id string) (bool, error) {
+	v, err := uuid.Parse(id)
+	if err != nil || v == uuid.Nil {
+		return false, services.ErrNotFound
+	}
+	on, err := s.storage.StoreTesting(ctx, v.String())
+	return on, services.PersonnelError(err)
+}
+
 // Card is the card of a store («АРМ ТУ»): the store with the owners, the regions and the users to choose from.
 func (s *Service) Card(ctx context.Context, id string) (models.StoreCard, error) {
 	v, err := uuid.Parse(id)
@@ -98,10 +109,10 @@ func (s *Service) Card(ctx context.Context, id string) (models.StoreCard, error)
 	return models.StoreCard{}, services.ErrNotFound
 }
 
-// PatchCard changes the card of a store from «АРМ ТУ» (the sale point tag stays: it is of the administration) and returns
-// the store changed.
+// PatchCard changes the card of a store from «АРМ ТУ» (the sale point tag and the testing
+// stay: they are of the administration) and returns the store changed.
 func (s *Service) PatchCard(ctx context.Context, id string, p models.StorePatch) (models.DirectoryStore, error) {
-	p.SalePointTag = nil
+	p.SalePointTag, p.Testing = nil, nil
 	v, err := s.PatchStores(ctx, []string{id}, p)
 	if err != nil {
 		return models.DirectoryStore{}, err

@@ -122,6 +122,8 @@ func New(cfg Config, deps Dependencies) *App {
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/product_categories", handler.ProductCategories)
 	router.With(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth)).Put("/product_categories", handler.ReplaceProductCategories)
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/stores", handler.Stores)
+	// A testing store sees what is hidden from the others (any signed-in user: the site of the store asks).
+	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/stores/{id}/testing", handler.StoreTesting)
 
 	router.Route("/admin/stores", func(r chi.Router) {
 		r.Use(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth))

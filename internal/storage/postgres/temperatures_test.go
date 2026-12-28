@@ -11,6 +11,7 @@ import (
 	"rms/internal/domain/models"
 	"rms/internal/services"
 	"rms/internal/services/temperature"
+	"rms/internal/storage"
 )
 
 type temperatureTest struct {
@@ -94,6 +95,39 @@ func (x *temperatureTest) day(day string) (models.TemperatureDay, map[string]mod
 		m[s.ID] = s
 	}
 	return d, m
+}
+
+// The checks of a testing store do not begin the measuring of the network; the office sees it even being opened.
+func TestTemperatureTesting(t *testing.T) {
+	x := newTemperatureTest(t)
+	ctx := context.Background()
+	x.exec("UPDATE stores SET hours='[[\"10:00\",\"22:00\"],[\"10:00\",\"22:00\"],[\"10:00\",\"22:00\"],[\"10:00\",\"22:00\"],[\"10:00\",\"22:00\"],[\"10:00\",\"22:00\"],[\"10:00\",\"22:00\"]]'")
+	x.exec("UPDATE stores SET testing=true,status='opening' WHERE id='" + x.stores[0] + "'")
+	if on, err := x.s.StoreTesting(ctx, x.stores[0]); err != nil || !on {
+		t.Fatalf("testing %v %v", on, err)
+	}
+	if on, err := x.s.StoreTesting(ctx, x.stores[1]); err != nil || on {
+		t.Fatalf("not testing %v %v", on, err)
+	}
+	_, err := x.s.StoreTesting(ctx, uuid.NewString())
+	x.is(err, storage.ErrNotFound)
+	x.now = "2026-12-21T10:30"
+	_, err = x.check("morning", deg(2), deg(-20), false)
+	x.ok(err)
+	d, m := x.day("")
+	if _, listed := m[x.stores[0]]; d.Started != "" || !listed {
+		t.Fatalf("started %q, listed %v", d.Started, listed)
+	}
+	// Not testing any more: its check still does not begin the network.
+	x.exec("UPDATE stores SET testing=false,status='on'")
+	if d, _ = x.day(""); d.Started != "" {
+		t.Fatalf("started %q", d.Started)
+	}
+	_, err = x.service.Save(ctx, models.TemperatureInput{StoreID: x.stores[0], Slot: "control", Readings: []models.TemperatureInputValue{{UnitID: x.fridge, Value: deg(2)}}}, x.user)
+	x.ok(err)
+	if d, _ = x.day(""); d.Started != "2026-12-21" {
+		t.Fatalf("the network has begun %q", d.Started)
+	}
 }
 
 // A day of a store: the morning check, the control of a unit beyond the alarm threshold till the restart fails, the evening

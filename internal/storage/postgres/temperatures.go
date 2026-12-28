@@ -30,7 +30,7 @@ func (s *Storage) TemperatureStores(ctx context.Context, day, store string) ([]m
 		return nil, storage.ErrInvalid
 	}
 	weekday := (int(date.Weekday()) + 6) % 7
-	rows, err := s.db.QueryContext(ctx, `SELECT s.id::text,s.code,s.name,s.address,COALESCE(r.name,''),COALESCE(u.name,''),s.format,s.status,s.hours,
+	rows, err := s.db.QueryContext(ctx, `SELECT s.id::text,s.code,s.name,s.address,COALESCE(r.name,''),COALESCE(u.name,''),s.format,s.status,s.testing,s.hours,
  sd.is_open,COALESCE(to_char(sd.opens,'HH24:MI'),''),COALESCE(to_char(sd.closes,'HH24:MI'),''),
  (SELECT count(*) FROM store_equipment e WHERE e.store_id=s.id),c.n,COALESCE(to_char(c.day,'YYYY-MM-DD'),''),`+temperatureStamp("l.taken_at")+`
  FROM stores s LEFT JOIN regions r ON r.id=s.region_id LEFT JOIN users u ON u.id=s.tu_user_id
@@ -50,7 +50,7 @@ func (s *Storage) TemperatureStores(ctx context.Context, day, store string) ([]m
 		var hours []byte
 		var special sql.NullBool
 		var opens, closes string
-		if err := rows.Scan(&v.ID, &v.Code, &v.Name, &v.Address, &v.Region, &v.TU, &v.Format, &v.Status, &hours, &special, &opens, &closes,
+		if err := rows.Scan(&v.ID, &v.Code, &v.Name, &v.Address, &v.Region, &v.TU, &v.Format, &v.Status, &v.Testing, &hours, &special, &opens, &closes,
 			&v.Units, &v.Cold, &v.ColdDay, &v.Last); err != nil {
 			return nil, err
 		}
@@ -146,10 +146,10 @@ func (s *Storage) TemperatureProblems(ctx context.Context, store string) ([]mode
   WHERE z.state<>'ok' AND ($1='' OR e.store_id=NULLIF($1,'')::uuid)) p ON p.id=r.unit_id AND (p.ok_at IS NULL OR r.taken_at>p.ok_at)`, store)
 }
 
-// TemperatureStarted is the day of the first check of the network ("" — none yet).
+// TemperatureStarted is the day of the first check of the network ("" — none yet); the testing stores do not begin it.
 func (s *Storage) TemperatureStarted(ctx context.Context) (string, error) {
 	var day string
-	err := s.db.QueryRowContext(ctx, "SELECT COALESCE(to_char(min(day),'YYYY-MM-DD'),'') FROM temperature_checks").Scan(&day)
+	err := s.db.QueryRowContext(ctx, "SELECT COALESCE(to_char(min(day),'YYYY-MM-DD'),'') FROM temperature_checks WHERE NOT testing").Scan(&day)
 	return day, err
 }
 
@@ -169,8 +169,8 @@ func (s *Storage) SaveTemperatureCheck(ctx context.Context, c models.Temperature
 			_, err = tx.ExecContext(ctx, "DELETE FROM temperature_readings WHERE check_id=$1", id)
 		}
 	} else {
-		err = tx.QueryRowContext(ctx, `INSERT INTO temperature_checks(store_id,day,slot,taken_at,due,room,employee,user_id)
- VALUES($1::uuid,$2::date,$3,$4::timestamp,NULLIF($5,'')::timestamp,$6,$7,$8) RETURNING id`, c.StoreID, c.Day, c.Slot, c.At, c.Due, c.Room, c.Employee, c.UserID).Scan(&id)
+		err = tx.QueryRowContext(ctx, `INSERT INTO temperature_checks(store_id,day,slot,taken_at,due,room,employee,user_id,testing)
+ VALUES($1::uuid,$2::date,$3,$4::timestamp,NULLIF($5,'')::timestamp,$6,$7,$8,(SELECT testing FROM stores WHERE id=$1::uuid)) RETURNING id`, c.StoreID, c.Day, c.Slot, c.At, c.Due, c.Room, c.Employee, c.UserID).Scan(&id)
 	}
 	if err != nil {
 		return personnelError(err)
