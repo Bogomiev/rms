@@ -41,9 +41,13 @@ type Handler struct {
 	equipmentTypes    EquipmentTypeService
 	equipmentModels   EquipmentModelService
 	storeEquipment    StoreEquipmentService
+	temperatures      TemperatureService
+	equipmentRequests EquipmentRequestService
+	executors         ExecutorService
 	markdowns         MarkdownService
 	goodsRequests     GoodsRequestService
 	shelfLife         ShelfLifeService
+	requestRules      RequestRuleService
 	pricing           PricingService
 	salesPlans        SalesPlanService
 	motivation        MotivationService

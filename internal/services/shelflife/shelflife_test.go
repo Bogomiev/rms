@@ -20,6 +20,7 @@ func (stub) SetShelfLifeSettings(context.Context, models.ShelfLifeSettings) erro
 func (stub) SetShelfLifeRule(context.Context, bool, uuid.UUID, models.ShelfLifeRuleInput, int64) error {
 	return nil
 }
+func (stub) SetShelfLifeRules(context.Context, models.ShelfLifeRulesInput, int64) error { return nil }
 func (stub) SaveMarkdownScheme(_ context.Context, v models.MarkdownScheme) (models.MarkdownScheme, error) {
 	return v, nil
 }
@@ -57,7 +58,11 @@ func TestValidRule(t *testing.T) {
 		{models.ShelfLifeRule{Task: &models.ShelfLifeTaskRule{Mode: "left"}}, false},
 		{models.ShelfLifeRule{Task: &models.ShelfLifeTaskRule{Mode: "always", Days: 3}}, false},
 		{models.ShelfLifeRule{Return: &models.ShelfLifeReturn{Mode: "maybe"}}, false},
-		{models.ShelfLifeRule{Markdown: &models.ShelfLifeMarkdown{Mode: "approve", Days: 3}}, false},
+		{models.ShelfLifeRule{Markdown: &models.ShelfLifeMarkdown{Mode: "approve", Days: 3}}, true},
+		{models.ShelfLifeRule{Markdown: &models.ShelfLifeMarkdown{Mode: "auto", Days: 5, Rule: 2}, Writeoff: &models.ShelfLifeWriteoff{Utilization: "store", Result: "store", Mode: "auto", Rule: 3}}, true},
+		{models.ShelfLifeRule{Markdown: &models.ShelfLifeMarkdown{Mode: "approve", Scheme: -1, Days: 3}}, false},
+		{models.ShelfLifeRule{Return: &models.ShelfLifeReturn{Mode: "approve", Days: 5, Rule: 2}}, false},
+		{models.ShelfLifeRule{Writeoff: &models.ShelfLifeWriteoff{Utilization: "store", Result: "store", Mode: "none"}}, false},
 		{models.ShelfLifeRule{Writeoff: &models.ShelfLifeWriteoff{Utilization: "store", Result: "store", Compensation: 101}}, false},
 	} {
 		if validRule(tc.rule) != tc.ok {
@@ -91,6 +96,22 @@ func TestInput(t *testing.T) {
 		t.Error("shelf life of a group:", err)
 	}
 	if err := s.SetRule(ctx, false, uuid.New(), models.ShelfLifeRuleInput{ShelfLife: n(30)}, 1); err != nil {
+		t.Error(err)
+	}
+	accept := models.ShelfLifeRule{Accept: &models.ShelfLifeAccept{Mode: "pct", Value: 70}}
+	for name, in := range map[string]models.ShelfLifeRulesInput{
+		"nothing":        {Products: []uuid.UUID{product}},
+		"no products":    {Set: accept},
+		"twice":          {Products: []uuid.UUID{product, product}, Set: accept},
+		"unknown part":   {Products: []uuid.UUID{product}, Clear: []string{"price"}},
+		"set and clear":  {Products: []uuid.UUID{product}, Set: accept, Clear: []string{"accept"}},
+		"a part invalid": {Products: []uuid.UUID{product}, Set: models.ShelfLifeRule{Accept: &models.ShelfLifeAccept{Mode: "pct", Value: 700}}},
+	} {
+		if err := s.SetRules(ctx, in, 1); !errors.Is(err, services.ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := s.SetRules(ctx, models.ShelfLifeRulesInput{Products: []uuid.UUID{product, uuid.New()}, Set: accept, Clear: []string{"task"}}, 1); err != nil {
 		t.Error(err)
 	}
 	classes := []models.ShelfLifeClass{{Name: "А", Days: n(5), On: true}, {Name: "Б", Days: n(15)}, {Name: "В", Days: n(60)}, {Name: "Г", Days: n(180)}, {Name: "Д"}}

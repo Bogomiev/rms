@@ -18,6 +18,7 @@ type fake struct {
 	saved   models.RequestSettings
 }
 
+func (f *fake) Plan(_ context.Context, v []models.Markdown) ([]models.Markdown, error) { return v, nil }
 func (f *fake) GoodsRequests(context.Context, int, string) ([]models.Markdown, error) {
 	return nil, nil
 }
@@ -69,7 +70,7 @@ func (f *fake) StoreReturn(_ context.Context, id string, _ string) (models.Store
 // A return request is asked by its id (normalized); another id is invalid.
 func TestReturn(t *testing.T) {
 	f := &fake{}
-	s := New(f, "UTC")
+	s := New(f, f, "UTC")
 	if _, err := s.Return(context.Background(), "x"); !errors.Is(err, services.ErrInvalid) {
 		t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ func TestDecide(t *testing.T) {
 		{"reject with a discount", models.RequestMarkdown, false, models.GoodsRequestDecision{Message: "Нет", Discount: pct(30)}, false},
 	} {
 		f := &fake{kind: c.kind}
-		_, err := New(f, "UTC").Decide(context.Background(), 1, c.approve, c.in, 7)
+		_, err := New(f, f, "UTC").Decide(context.Background(), 1, c.approve, c.in, 7)
 		if (err == nil) != c.ok || f.decided != c.ok || (!c.ok && !errors.Is(err, services.ErrInvalid)) {
 			t.Fatalf("%s: %v decided=%v", c.name, err, f.decided)
 		}
@@ -117,7 +118,7 @@ func TestListPeriod(t *testing.T) {
 
 // A store is assigned to a user given the application or left not assigned; another user or a bad store is invalid.
 func TestSetStoreMerchandiser(t *testing.T) {
-	s := New(&fake{}, "Europe/Moscow")
+	s := New(&fake{}, &fake{}, "Europe/Moscow")
 	store := "3A029EF2-B047-11F1-95F7-00155D1A2B22"
 	manager, other, zero := int64(7), int64(8), int64(0)
 	if err := s.SetStoreMerchandiser(context.Background(), store, &manager); err != nil {
@@ -139,27 +140,12 @@ func TestSetStoreMerchandiser(t *testing.T) {
 	}
 }
 
-// The office is told when a markdown nobody decided is approved automatically: 20 minutes after it was sent; not for the
-// ones taken over by the office, the decided ones, the returns and the write-offs.
-func TestWithAutoAt(t *testing.T) {
-	at := "2026-12-22T23:50:00"
-	list := withAutoAt([]models.Markdown{
-		{Kind: "markdown", Status: "pending", StatusAt: at}, {Kind: "markdown", Status: "pending", StatusAt: at, Manual: true},
-		{Kind: "return", Status: "pending", StatusAt: at}, {Kind: "markdown", Status: "approved", StatusAt: at},
-	})
-	for i, want := range []string{"2026-12-23T00:10:00", "", "", ""} {
-		if list[i].AutoAt != want {
-			t.Errorf("%d: %q, want %q", i, list[i].AutoAt, want)
-		}
-	}
-}
-
 // A number is searched as the number of a request and as a part of the number of a document without hyphens; a short
 // text is not a document, nothing to search for asks nothing.
 func TestSearch(t *testing.T) {
 	for q, want := range map[string]string{" 4107 ": "4107|4107", "12": "12|", "ВП-000918": "0|вп000918", "ВП": "", "-5": "", "": ""} {
 		f := &fake{}
-		if v, err := New(f, "UTC").Search(context.Background(), q); err != nil || f.asked != want || v.Requests == nil && want == "" {
+		if v, err := New(f, f, "UTC").Search(context.Background(), q); err != nil || f.asked != want || v.Requests == nil && want == "" {
 			t.Errorf("%q: asked %q, want %q (%v)", q, f.asked, want, err)
 		}
 	}
@@ -169,7 +155,7 @@ func TestSearch(t *testing.T) {
 func TestSetSettings(t *testing.T) {
 	const store = "3a029ef2-b047-11f1-95f7-00155d1a2b22"
 	f := &fake{}
-	s := New(f, "UTC")
+	s := New(f, f, "UTC")
 	if err := s.SetSettings(context.Background(), 7, models.RequestSettings{Scope: "m12", Depth: 7, ShowDone: true, Favorites: []string{store, "3A029EF2-B047-11F1-95F7-00155D1A2B22"}}); err != nil {
 		t.Fatal(err)
 	}

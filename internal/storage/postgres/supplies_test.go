@@ -240,7 +240,7 @@ func TestSupplyRequestWay(t *testing.T) {
 	}
 	_, err = x.service.Mark(ctx, id, x.paper, models.SupplyMark{Picked: true, Quantity: 21}, x.user)
 	x.is(err, services.ErrInvalid)
-	_, err = x.service.Ship(ctx, id, x.user)
+	_, err = x.service.Ship(ctx, id, models.SupplyPicker{}, x.user)
 	x.is(err, services.ErrConflict)
 	_, err = x.service.Edit(ctx, id, store, x.user)
 	x.is(err, services.ErrConflict)
@@ -251,7 +251,7 @@ func TestSupplyRequestWay(t *testing.T) {
 	}
 	x.ok(ignore(x.service.Mark(ctx, id, x.paper, models.SupplyMark{Picked: true, Quantity: 18}, x.user)))
 	x.ok(ignore(x.service.Mark(ctx, id, x.pen, models.SupplyMark{Picked: true, Quantity: 3}, x.user)))
-	r, err = x.service.Ship(ctx, id, x.user)
+	r, err = x.service.Ship(ctx, id, models.SupplyPicker{}, x.user)
 	x.ok(err)
 	if r.Status != 3 || r.PickedBy != "Белова" || r.PickedAt == "" || r.History[len(r.History)-1].Text != "Собрана и отгружена, не хватает: 1 позиция" {
 		t.Fatalf("shipped: %+v", r)
@@ -261,14 +261,41 @@ func TestSupplyRequestWay(t *testing.T) {
 	if len(q.Requests) != 1 {
 		t.Fatalf("queue: %+v", q.Requests)
 	}
-	r, err = x.service.Undo(ctx, id, x.user)
+	var picker int64
+	x.ok(x.s.db.QueryRow(`INSERT INTO users(name,user_token,password,badge,position) VALUES('Орлов Пётр','picker','x','4600',(SELECT id FROM positions WHERE name='supplies-picker')) RETURNING id`).Scan(&picker))
+	found, err := x.service.PickerByBadge(ctx, " 4600 ")
+	x.ok(err)
+	if found.ID != picker {
+		t.Fatalf("by the badge: %+v", found)
+	}
+	_, err = x.service.PickerByBadge(ctx, "4601")
+	x.is(err, services.ErrNotFound)
+	r, err = x.service.Undo(ctx, id, models.SupplyPicker{Picker: picker}, x.user)
 	x.ok(err)
 	if r.Status != 2 || r.PickDone != 2 || r.PickedBy != "" {
 		t.Fatalf("undone: %+v", r)
 	}
-	x.ok(ignore(x.service.Ship(ctx, id, x.user)))
+	if h := r.History[len(r.History)-1]; h.Author != "Орлов Пётр" {
+		t.Fatalf("undone by: %+v", h)
+	}
+	_, err = x.service.Ship(ctx, id, models.SupplyPicker{Picker: x.user}, x.user)
+	x.is(err, services.ErrNotFound)
+	r, err = x.service.Ship(ctx, id, models.SupplyPicker{Picker: picker}, x.user)
+	x.ok(err)
+	if r.PickedBy != "Орлов Пётр" || r.History[len(r.History)-1].Author != "Орлов Пётр" {
+		t.Fatalf("shipped by a badge: %+v", r)
+	}
+	done, err := x.s.ExecutorPickers(ctx, "2026-12-01", "2026-12-31")
+	x.ok(err)
+	if len(done) != 1 || done[0].ID != picker || done[0].Requests != 1 || done[0].Badge != "4600" {
+		t.Fatalf("the results: %+v", done)
+	}
+	x.ok(ignore(x.s.db.Exec("UPDATE users SET name='Белов' WHERE id=$1", picker)))
+	if done, err = x.s.ExecutorPickers(ctx, "2026-12-01", "2026-12-31"); err != nil || len(done) != 2 || done[0].ID != 0 || done[0].Name != "Орлов Пётр" || done[1].Requests != 0 {
+		t.Fatalf("a name no picker has: %+v %v", done, err)
+	}
 	x.day = "2026-12-21"
-	_, err = x.service.Undo(ctx, id, x.user)
+	_, err = x.service.Undo(ctx, id, models.SupplyPicker{}, x.user)
 	x.is(err, services.ErrConflict)
 	// The store: two pens are missing.
 	_, err = x.service.Accept(ctx, id, models.SupplyAccept{StoreID: store, Lack: map[int64]int{x.pen: 4}}, x.user)

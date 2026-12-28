@@ -57,7 +57,14 @@ make install
 | `GET /equipment_types/` | Только администратор: типы оборудования (см. [docs/equipment_types.md](docs/equipment_types.md)) |
 | `GET /equipment_models/` | Только администратор: модели оборудования (см. [docs/equipment_types.md](docs/equipment_types.md)) |
 | `GET /store_equipment/stores`, `GET /store_equipment/?store_id=` | Только администратор: оборудование в точках (см. [docs/store_equipment.md](docs/store_equipment.md)) |
-| `GET /markdowns/?store_id=` | Уценка: магазин отправляет партии, через 20 минут они согласуются автоматически со скидкой 30 % (см. [docs/markdowns.md](docs/markdowns.md)) |
+| `GET /temperatures/`, `GET /temperatures/stores/{store}`, `GET /temperatures/units/{id}`, `GET`/`POST /temperatures/store` | Журналы температур: офис — приложение «Оборудование», замеры магазина — любой вошедший (см. [docs/temperatures.md](docs/temperatures.md)) |
+| `GET /equipment_requests/`, `GET /equipment_requests/store`, `GET /equipment_requests/service` | Заявки на оборудование: офис — приложение «Оборудование», магазин — любой вошедший, мастер — приложение `equipment-service` (см. [docs/equipment_requests.md](docs/equipment_requests.md)) |
+| `PUT /store_equipment/layout` | Администратор и роли с «Оборудованием»: план зала точки целиком (см. [docs/store_equipment.md](docs/store_equipment.md#планировка)) |
+| `POST /admin/executors/{pickers,technicians}`, `PUT …/{id}` | Только администратор: завести или изменить сборщика (бейдж) и мастера (телефон, регионы) |
+| `GET /admin/executors/?from=&to=` | Только администратор: «Исполнители» — итоги продавцов, сборщиков и мастеров за период (см. [docs/equipment_requests.md](docs/equipment_requests.md#исполнители)) |
+| `GET /markdowns/?store_id=` | Уценка, возврат, списание: заявки магазинов (см. [docs/markdowns.md](docs/markdowns.md)) |
+| `GET /request_rules/` | «Правила и сроки»: типовые причины заявок, правила автосогласования, варианты уценки; для «АРМ товароведа» (см. [docs/request_rules.md](docs/request_rules.md)) |
+| `PUT /shelf_life/products` | Правила сроков годности сразу у группы товаров: `{products, set, clear}` — `set` задаёт свои части правила, `clear` возвращает наследование; для «АРМ товароведа» |
 | `GET /sales_plans/?year=` | Планы продаж магазинов по месяцам: загрузка из Excel, ручная правка и журнал, только для администратора (см. [docs/sales_plans.md](docs/sales_plans.md)) |
 | `GET /sales/store?store_id=` | Продажи магазина сегодня и вчера против плана дня — виджет «Продажи и план» на дашборде магазина |
 | `POST /stoppers/`, `PUT /stoppers/{id}`, `DELETE /stoppers/{id}` | Администратор или роль `manager`: JSON `name`, `color`; удаление оставляет позиции без стоппера |

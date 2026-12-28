@@ -1,6 +1,6 @@
 // Package goodsrequest is the block «Заявки» of «АРМ товароведа»: the requests of the stores for approval — markdowns,
 // returns and write-offs (kept in markdowns). The office approves a pending request (a markdown — with a discount) or
-// rejects it with a message to the store, marks a markdown approved automatically (nobody decided in time) checked and
+// rejects it with a message to the store, marks a request approved automatically (nobody decided in time) checked and
 // cancels an approval (the request is pending again).
 package goodsrequest
 
@@ -10,14 +10,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
 
 	"rms/internal/domain/models"
 	"rms/internal/services"
-	"rms/internal/services/markdown"
 )
 
 type Storage interface {
@@ -60,12 +58,20 @@ func listPeriod(days int) int {
 	return min(max(days, listDays), maxDays)
 }
 
+// Planner tells when RMS approves the pending requests of a list automatically and by which rule.
+type Planner interface {
+	Plan(context.Context, []models.Markdown) ([]models.Markdown, error)
+}
+
 type Service struct {
 	storage  Storage
+	plan     Planner
 	timezone string
 }
 
-func New(s Storage, timezone string) *Service { return &Service{storage: s, timezone: timezone} }
+func New(s Storage, plan Planner, timezone string) *Service {
+	return &Service{storage: s, plan: plan, timezone: timezone}
+}
 
 // Returns lists the return requests of the stores (read only): the active ones and those of the last listDays, with
 // the state of their sending to 1C.
@@ -86,29 +92,20 @@ func (s *Service) Return(ctx context.Context, id string) (models.StoreReturn, er
 
 func (s *Service) Requests(ctx context.Context, days int) ([]models.Markdown, error) {
 	v, e := s.storage.GoodsRequests(ctx, listPeriod(days), s.timezone)
-	return withAutoAt(v), services.PersonnelError(e)
-}
-
-// withAutoAt tells the office when RMS approves the pending markdowns automatically: those of a store nobody decided,
-// markdown.AutoApproveAfter after they were sent, unless the office took them over (manual).
-func withAutoAt(list []models.Markdown) []models.Markdown {
-	const moment = "2006-01-02T15:04:05"
-	for i := range list {
-		v := &list[i]
-		if v.Status != "pending" || v.Kind != models.RequestMarkdown || v.Manual {
-			continue
-		}
-		if at, err := time.Parse(moment, v.StatusAt); err == nil {
-			v.AutoAt = at.Add(markdown.AutoApproveAfter).Format(moment)
-		}
+	if e != nil {
+		return v, services.PersonnelError(e)
 	}
-	return list
+	return s.plan.Plan(ctx, v)
 }
 
 // request is a request as it is now, for the answer of an action.
 func (s *Service) request(ctx context.Context, id int64) (models.Markdown, error) {
 	v, e := s.storage.Markdown(ctx, id, s.timezone)
-	return withAutoAt([]models.Markdown{v})[0], services.PersonnelError(e)
+	if e != nil {
+		return v, services.PersonnelError(e)
+	}
+	list, e := s.plan.Plan(ctx, []models.Markdown{v})
+	return list[0], e
 }
 
 // Search finds the requests and the returns by the number of a request or a part of the number of a document (with
@@ -132,7 +129,9 @@ func (s *Service) Search(ctx context.Context, query string) (models.RequestSearc
 	if e != nil {
 		return out, services.PersonnelError(e)
 	}
-	out.Requests = withAutoAt(requests)
+	if out.Requests, e = s.plan.Plan(ctx, requests); e != nil {
+		return out, e
+	}
 	if document != "" {
 		if out.Returns, e = s.storage.SearchStoreReturns(ctx, document, searchLimit, s.timezone); e != nil {
 			return out, services.PersonnelError(e)
@@ -224,7 +223,7 @@ func (s *Service) Decide(ctx context.Context, id int64, approve bool, in models.
 	return s.request(ctx, id)
 }
 
-// Hold stops the automatic approval of a pending markdown: the office decides it.
+// Hold stops the automatic approval of a pending request: the office decides it.
 func (s *Service) Hold(ctx context.Context, id, user int64) (models.Markdown, error) {
 	if id <= 0 || user <= 0 {
 		return models.Markdown{}, services.ErrInvalid
@@ -246,7 +245,7 @@ func (s *Service) Revoke(ctx context.Context, id, user int64) (models.Markdown, 
 	return s.request(ctx, id)
 }
 
-// Check marks a markdown approved automatically as checked by the office.
+// Check marks a request approved automatically as checked by the office.
 func (s *Service) Check(ctx context.Context, id, user int64) (models.Markdown, error) {
 	if id <= 0 || user <= 0 {
 		return models.Markdown{}, services.ErrInvalid

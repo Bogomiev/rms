@@ -15,6 +15,7 @@ type StoreEquipmentService interface {
 	AddStoreEquipment(context.Context, models.StoreEquipmentInput) (models.StoreEquipment, error)
 	SaveStoreEquipment(context.Context, int64, models.StoreEquipmentInput) error
 	DeleteStoreEquipment(context.Context, int64) error
+	SaveStoreLayout(context.Context, models.StoreLayout) error
 }
 
 func (h *Handler) ConfigureStoreEquipment(s StoreEquipmentService) { h.storeEquipment = s }
@@ -61,6 +62,15 @@ func (h *Handler) SaveStoreEquipment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stopperResult(w, r, h.storeEquipment.SaveStoreEquipment(r.Context(), id, in))
+}
+
+// SaveStoreLayout saves the plan of the hall of a store with the units on it.
+func (h *Handler) SaveStoreLayout(w http.ResponseWriter, r *http.Request) {
+	var in models.StoreLayout
+	if !decodeRequest(w, r, &in) {
+		return
+	}
+	stopperResult(w, r, h.storeEquipment.SaveStoreLayout(r.Context(), in))
 }
 func (h *Handler) DeleteStoreEquipment(w http.ResponseWriter, r *http.Request) {
 	id, ok := resourceID(w, r)

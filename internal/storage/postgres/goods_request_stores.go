@@ -81,8 +81,8 @@ func (s *Storage) SetGoodsRequestSettings(ctx context.Context, user int64, v mod
 
 // GoodsRequestHistory lists the changes of a request, the oldest first.
 func (s *Storage) GoodsRequestHistory(ctx context.Context, id int64) ([]models.RequestEvent, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT h.status,COALESCE(u.name,''),to_char(h.at,'YYYY-MM-DD"T"HH24:MI:SS') FROM markdown_history h
- LEFT JOIN users u ON u.id=h.user_id WHERE h.markdown_id=$1 ORDER BY h.at,h.id`, id)
+	rows, err := s.db.QueryContext(ctx, `SELECT h.status,COALESCE(u.name,''),to_char(h.at,'YYYY-MM-DD"T"HH24:MI:SS'),COALESCE(r.code,'') FROM markdown_history h
+ LEFT JOIN users u ON u.id=h.user_id LEFT JOIN request_rules r ON r.id=h.rule_id WHERE h.markdown_id=$1 ORDER BY h.at,h.id`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +90,7 @@ func (s *Storage) GoodsRequestHistory(ctx context.Context, id int64) ([]models.R
 	out := []models.RequestEvent{}
 	for rows.Next() {
 		var v models.RequestEvent
-		if err = rows.Scan(&v.Status, &v.By, &v.At); err != nil {
+		if err = rows.Scan(&v.Status, &v.By, &v.At, &v.Rule); err != nil {
 			return nil, err
 		}
 		out = append(out, v)

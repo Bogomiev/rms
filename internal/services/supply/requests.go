@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -565,6 +567,27 @@ func (s *Service) Accept(ctx context.Context, id int64, in models.SupplyAccept, 
 
 /* ---------- the picking ---------- */
 
+const maxBadge = 64
+
+// picker is who gathers, by the badge; without it — the user signed in.
+func (s *Service) picker(ctx context.Context, in models.SupplyPicker, user int64) (who, error) {
+	if in.Picker == 0 {
+		return s.office(ctx, user)
+	}
+	name, err := s.storage.PickerName(ctx, in.Picker)
+	return who{name, in.Picker}, services.PersonnelError(err)
+}
+
+// PickerByBadge is the picker who scanned the badge on the device of the warehouse.
+func (s *Service) PickerByBadge(ctx context.Context, badge string) (models.SupplyPickerFound, error) {
+	badge = strings.TrimSpace(badge)
+	if badge == "" || utf8.RuneCountInString(badge) > maxBadge {
+		return models.SupplyPickerFound{}, services.ErrInvalid
+	}
+	v, err := s.storage.PickerByBadge(ctx, badge)
+	return v, services.PersonnelError(err)
+}
+
 // gatheredToday: a request gathered on the screen of the picking today may be corrected till the store receives it.
 func gatheredToday(r models.SupplyRequest, today string) bool {
 	return r.Status == models.SupplyShipped && r.PickedBy != "" && r.Dates[models.SupplyShipped] == today
@@ -600,7 +623,7 @@ func (s *Service) Find(ctx context.Context, id int64) (models.SupplyFound, error
 // Mark is a mark of the picker on a line: gathered all or less, or the mark taken off. The first mark takes the request
 // into the picking.
 func (s *Service) Mark(ctx context.Context, id, item int64, in models.SupplyMark, user int64) (models.SupplyRequest, error) {
-	w, err := s.office(ctx, user)
+	w, err := s.picker(ctx, in.SupplyPicker, user)
 	if err != nil {
 		return models.SupplyRequest{}, err
 	}
@@ -636,8 +659,8 @@ func (s *Service) Mark(ctx context.Context, id, item int64, in models.SupplyMark
 }
 
 // Ship sends a request gathered whole: every line is marked, something is shipped.
-func (s *Service) Ship(ctx context.Context, id, user int64) (models.SupplyRequest, error) {
-	w, err := s.office(ctx, user)
+func (s *Service) Ship(ctx context.Context, id int64, in models.SupplyPicker, user int64) (models.SupplyRequest, error) {
+	w, err := s.picker(ctx, in, user)
 	if err != nil {
 		return models.SupplyRequest{}, err
 	}
@@ -669,8 +692,8 @@ func (s *Service) Ship(ctx context.Context, id, user int64) (models.SupplyReques
 }
 
 // Undo opens a request gathered today again, with its marks.
-func (s *Service) Undo(ctx context.Context, id, user int64) (models.SupplyRequest, error) {
-	w, err := s.office(ctx, user)
+func (s *Service) Undo(ctx context.Context, id int64, in models.SupplyPicker, user int64) (models.SupplyRequest, error) {
+	w, err := s.picker(ctx, in, user)
 	if err != nil {
 		return models.SupplyRequest{}, err
 	}

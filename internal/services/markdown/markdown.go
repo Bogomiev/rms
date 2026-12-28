@@ -1,6 +1,6 @@
-// Package markdown manages markdowns (уценка): stores send batches of products for markdown, a batch is approved
-// automatically AutoApproveAfter after it is sent with the AutoDiscount, the store finishes it. The store is not told
-// that the approval is automatic: the API gives neither its time nor who approved.
+// Package markdown manages markdowns (уценка), returns and write-offs of the stores: a store sends batches of products
+// for approval, the office or RMS itself (see the package requestrule) approves them, the store finishes them. The store
+// is not told that the approval is automatic: the API gives neither its time nor its rule nor who approved.
 package markdown
 
 import (
@@ -38,12 +38,6 @@ const (
 // A marking code as the site sends it: (01)GTIN(21)serial and the rest (the crypto tail).
 var markPattern = regexp.MustCompile(`^\(01\)\d{14}\(21\).+`)
 
-// A pending position is approved automatically this long after it is sent, with this discount (%).
-const (
-	AutoApproveAfter = 20 * time.Minute
-	AutoDiscount     = 30
-)
-
 // ErrPhotosUnavailable: RMS has no object storage configured, photos cannot be stored or read.
 var ErrPhotosUnavailable = errors.New("photo storage is not configured")
 
@@ -54,7 +48,6 @@ type Storage interface {
 	AddMarkdown(context.Context, models.MarkdownInput, int64, string) (int64, error)
 	FinishMarkdown(context.Context, int64, int64, string) error
 	WithdrawMarkdown(context.Context, int64, int64, string) error
-	ApproveDueMarkdowns(context.Context, time.Duration, int, string) (int64, error)
 	MarkdownPending(context.Context, int64) error
 	AddMarkdownPhoto(context.Context, models.MarkdownPhoto, int64, string) error
 	MarkdownPhoto(context.Context, string) (models.MarkdownPhoto, error)
@@ -116,12 +109,10 @@ func (s *Service) StoreMarkdowns(ctx context.Context, store, kind string) ([]mod
 		return nil, services.ErrInvalid
 	}
 	v, e := s.storage.Markdowns(ctx, id, kind, s.timezone)
+	for i := range v {
+		v[i].Rule, v[i].Review = "", false
+	}
 	return v, services.PersonnelError(e)
-}
-
-// ApproveDue approves the positions pending for AutoApproveAfter with the AutoDiscount (the scheduler job).
-func (s *Service) ApproveDue(ctx context.Context) (int64, error) {
-	return s.storage.ApproveDueMarkdowns(ctx, AutoApproveAfter, AutoDiscount, s.timezone)
 }
 
 // Product finds a product by a scanned barcode with the quantity the scan adds: the weight of a weighed barcode,
@@ -159,7 +150,7 @@ func (s *Service) Add(ctx context.Context, in models.MarkdownInput, user int64) 
 	expires, okExpires := date(in.Expires)
 	in.ShelfLife, in.Comment = strings.TrimSpace(in.ShelfLife), strings.TrimSpace(in.Comment)
 	today := s.today()
-	if !ok || !okKind || !okProduct || !okProduced || !okExpires || user <= 0 || produced.After(today) || !expires.After(produced) ||
+	if !ok || !okKind || in.ReasonID != nil && *in.ReasonID <= 0 || !okProduct || !okProduced || !okExpires || user <= 0 || produced.After(today) || !expires.After(produced) ||
 		(kind == models.RequestMarkdown && expires.Before(today)) ||
 		!(in.Quantity > 0) || in.Quantity > maxQuantity || math.Abs(in.Quantity*1000-math.Round(in.Quantity*1000)) > 1e-6 ||
 		utf8.RuneCountInString(in.ShelfLife) > maxShelfLife || utf8.RuneCountInString(in.Comment) > maxComment {

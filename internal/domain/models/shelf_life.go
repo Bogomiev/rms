@@ -16,10 +16,12 @@ type ShelfLifeRule struct {
 	// Return: not accepted (none), by the approval of the office (approve) or approved automatically (auto), not
 	// later than Days before the expiry.
 	Return *ShelfLifeReturn `json:"return,omitempty"`
-	// Markdown: none, approve or auto by the scheme Scheme starting Days before the expiry.
+	// Markdown: none, approve or auto starting Days before the expiry, by the scheme Scheme (0 — none: the discount is
+	// given by the approval).
 	Markdown *ShelfLifeMarkdown `json:"markdown,omitempty"`
 	// Writeoff: who utilizes (store, hand — handed over), whose the loss is (store, office), the compensation of the
-	// supplier in percent (0 — none).
+	// supplier in percent (0 — none), by the approval of the office (approve, when empty too) or automatically (auto).
+	// Rule of a part with the automatic approval — the rule approving the requests (0 — the default one of the kind).
 	Writeoff *ShelfLifeWriteoff `json:"writeoff,omitempty"`
 }
 
@@ -36,18 +38,22 @@ type ShelfLifeTaskRule struct {
 type ShelfLifeReturn struct {
 	Mode string `json:"mode"`
 	Days int    `json:"days,omitempty"`
+	Rule int64  `json:"rule,omitempty"`
 }
 
 type ShelfLifeMarkdown struct {
 	Mode   string `json:"mode"`
 	Scheme int64  `json:"scheme,omitempty"`
 	Days   int    `json:"days,omitempty"`
+	Rule   int64  `json:"rule,omitempty"`
 }
 
 type ShelfLifeWriteoff struct {
 	Utilization  string `json:"utilization"`
 	Result       string `json:"result"`
 	Compensation int    `json:"compensation"`
+	Mode         string `json:"mode,omitempty"`
+	Rule         int64  `json:"rule,omitempty"`
 }
 
 // MarkdownScheme is a scheme of the markdown: the first step from the start of the markdown (its days come from the
@@ -110,6 +116,14 @@ type ShelfLifeProduct struct {
 type ShelfLifeRuleInput struct {
 	ShelfLife *int          `json:"shelf_life"`
 	Rule      ShelfLifeRule `json:"rule"`
+}
+
+// ShelfLifeRulesInput changes the rules of many products at once: the parts of Set become their own, the parts of Clear
+// (accept, task, return, markdown, writeoff) are inherited again; the other parts and the shelf life stay.
+type ShelfLifeRulesInput struct {
+	Products []uuid.UUID   `json:"products"`
+	Set      ShelfLifeRule `json:"set"`
+	Clear    []string      `json:"clear"`
 }
 
 // ShelfLifeTask is the store screen of a task «Контроль сроков годности».

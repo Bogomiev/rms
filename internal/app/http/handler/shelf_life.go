@@ -21,6 +21,7 @@ type ShelfLifeService interface {
 	SaveScheme(context.Context, models.MarkdownScheme) (models.MarkdownScheme, error)
 	DeleteScheme(context.Context, int64) error
 	SetRule(context.Context, bool, uuid.UUID, models.ShelfLifeRuleInput, int64) error
+	SetRules(context.Context, models.ShelfLifeRulesInput, int64) error
 	Task(context.Context, int64) (models.ShelfLifeTask, error)
 	SetItem(context.Context, int64, uuid.UUID, models.ShelfLifeItemInput, int64) (string, error)
 	Tasks(context.Context, int) (models.ShelfLifeTasks, error)
@@ -108,6 +109,23 @@ func (h *Handler) SetShelfLifeRule(group bool) http.HandlerFunc {
 		}
 		render.JSON(w, r, resp.OK())
 	}
+}
+
+// SetShelfLifeRules changes some parts of the rules of many products at once.
+func (h *Handler) SetShelfLifeRules(w http.ResponseWriter, r *http.Request) {
+	user, ok := claimsUser(w, r)
+	if !ok {
+		return
+	}
+	var in models.ShelfLifeRulesInput
+	if !decodeRequestLimit(w, r, &in, 1<<20) {
+		return
+	}
+	if e := h.shelfLife.SetRules(r.Context(), in, user); e != nil {
+		writeServiceError(w, r, e)
+		return
+	}
+	render.JSON(w, r, resp.OK())
 }
 
 // ShelfLifeTasks is the store tasks of today and ?days= before (7 by default) for «Контроль заданий».

@@ -142,7 +142,7 @@ func TestMigration036Regions(t *testing.T) {
 	s := authTestStorage(t)
 	ctx := context.Background()
 	// The state just before 036: the region as text.
-	if _, err := s.db.ExecContext(ctx, `ALTER TABLE stores DROP COLUMN region_id; DROP TABLE regions;
+	if _, err := s.db.ExecContext(ctx, `ALTER TABLE stores DROP COLUMN region_id; DROP TABLE technician_regions; DROP TABLE regions;
  ALTER TABLE stores ADD COLUMN region TEXT NOT NULL DEFAULT '' CHECK (char_length(region) <= 100);
  DELETE FROM schema_migrations WHERE version='036_regions.sql';
  INSERT INTO stores(id,code,name,address,region) VALUES

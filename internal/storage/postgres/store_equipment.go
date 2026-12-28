@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/lib/pq"
+
 	"rms/internal/domain/models"
 	"rms/internal/storage"
 )
@@ -13,8 +15,9 @@ import (
 // EquipmentStores lists the stores by code with the number of their units of equipment by type.
 func (s *Storage) EquipmentStores(ctx context.Context) ([]models.EquipmentStore, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT s.id::text,s.code,s.name,s.address,
- COALESCE(jsonb_object_agg(e.type_id,e.n) FILTER (WHERE e.type_id IS NOT NULL),'{}'::jsonb)::text
- FROM stores s LEFT JOIN (SELECT store_id,type_id,count(*) n FROM store_equipment GROUP BY store_id,type_id) e ON e.store_id=s.id
+ COALESCE(jsonb_object_agg(e.type_id,e.n) FILTER (WHERE e.type_id IS NOT NULL),'{}'::jsonb)::text,
+ COALESCE(s.hall_width,0),COALESCE(s.hall_depth,0),COALESCE(s.hall_door,0),s.layout_status,COALESCE(sum(e.placed),0)
+ FROM stores s LEFT JOIN (SELECT store_id,type_id,count(*) n,count(plan_x) placed FROM store_equipment GROUP BY store_id,type_id) e ON e.store_id=s.id
  WHERE NOT `+closedStore("s")+`
  GROUP BY s.id ORDER BY s.code,s.id`)
 	if err != nil {
@@ -25,8 +28,12 @@ func (s *Storage) EquipmentStores(ctx context.Context) ([]models.EquipmentStore,
 	for rows.Next() {
 		var v models.EquipmentStore
 		var counts string
-		if err = rows.Scan(&v.ID, &v.Code, &v.Name, &v.Address, &counts); err != nil {
+		var hall models.StoreHall
+		if err = rows.Scan(&v.ID, &v.Code, &v.Name, &v.Address, &counts, &hall.Width, &hall.Depth, &hall.Door, &v.Layout, &v.Placed); err != nil {
 			return nil, err
+		}
+		if hall.Width > 0 {
+			v.Hall = &hall
 		}
 		if err = json.Unmarshal([]byte(counts), &v.Counts); err != nil {
 			return nil, err
@@ -39,11 +46,15 @@ func (s *Storage) EquipmentStores(ctx context.Context) ([]models.EquipmentStore,
 	return out, rows.Err()
 }
 
-const storeEquipmentColumns = "id,store_id::text,type_id,model_id,no,name,shelves,inv_no,place"
+const storeEquipmentColumns = "id,store_id::text,type_id,model_id,no,name,shelves,inv_no,place,plan_x,plan_y,plan_rot"
 
 func scanStoreEquipment(row interface{ Scan(...any) error }) (models.StoreEquipment, error) {
 	var v models.StoreEquipment
-	err := row.Scan(&v.ID, &v.StoreID, &v.TypeID, &v.ModelID, &v.No, &v.Name, &v.Shelves, &v.InvNo, &v.Place)
+	var x, y, rot sql.NullInt32
+	err := row.Scan(&v.ID, &v.StoreID, &v.TypeID, &v.ModelID, &v.No, &v.Name, &v.Shelves, &v.InvNo, &v.Place, &x, &y, &rot)
+	if x.Valid {
+		v.Plan = &models.PlanSpot{X: int(x.Int32), Y: int(y.Int32), Rot: int(rot.Int32)}
+	}
 	return v, err
 }
 
@@ -111,6 +122,31 @@ func (s *Storage) SaveStoreEquipment(ctx context.Context, id int64, in models.St
 		return storage.ErrInvalid
 	}
 	return affected(s.db.ExecContext(ctx, "UPDATE store_equipment SET model_id=$2,shelves=$3,inv_no=$4,place=$5,name=$6 WHERE id=$1", id, in.ModelID, in.Shelves, in.InvNo, in.Place, in.Name))
+}
+
+// SaveStoreLayout saves the hall and the status of the plan of a store and where its units stand; a unit deleted meanwhile (or
+// of another store) is passed over, the units left out are off the plan.
+func (s *Storage) SaveStoreLayout(ctx context.Context, in models.StoreLayout) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = affected(tx.ExecContext(ctx, "UPDATE stores SET hall_width=$2,hall_depth=$3,hall_door=$4,layout_status=$5 WHERE id=$1::uuid", in.StoreID, in.Width, in.Depth, in.Door, in.Status)); err != nil {
+		return err
+	}
+	n := len(in.Units)
+	ids, xs, ys, rots := make([]int64, n), make([]int64, n), make([]int64, n), make([]int64, n)
+	for i, u := range in.Units {
+		ids[i], xs[i], ys[i], rots[i] = u.ID, int64(u.X), int64(u.Y), int64(u.Rot)
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE store_equipment e SET plan_x=p.x,plan_y=p.y,plan_rot=p.rot
+ FROM store_equipment o LEFT JOIN unnest($2::int[],$3::smallint[],$4::smallint[],$5::smallint[]) p(id,x,y,rot) ON p.id=o.id
+ WHERE o.id=e.id AND e.store_id=$1::uuid AND (e.plan_x,e.plan_y,e.plan_rot) IS DISTINCT FROM (p.x,p.y,p.rot)`,
+		in.StoreID, pq.Array(ids), pq.Array(xs), pq.Array(ys), pq.Array(rots)); err != nil {
+		return personnelError(err)
+	}
+	return personnelError(tx.Commit())
 }
 
 func (s *Storage) DeleteStoreEquipment(ctx context.Context, id int64) error {

@@ -77,3 +77,37 @@ func TestValidation(t *testing.T) {
 		t.Fatalf("delete id: %v", err)
 	}
 }
+
+func (s *stub) SaveStoreLayout(_ context.Context, in models.StoreLayout) error {
+	s.store = in.StoreID
+	return nil
+}
+
+func TestLayoutValidation(t *testing.T) {
+	st := &stub{}
+	s := New(st)
+	good := func() models.StoreLayout {
+		return models.StoreLayout{StoreID: "018E166F-4220-11F1-95F7-00155D1A2B22", StoreHall: models.StoreHall{Width: 1000, Depth: 600, Door: 500}, Status: models.LayoutDev,
+			Units: []models.StoreLayoutUnit{{ID: 1, PlanSpot: models.PlanSpot{X: 990, Y: 0, Rot: 90}}, {ID: 2}}}
+	}
+	if err := s.SaveStoreLayout(context.Background(), good()); err != nil || st.store != "018e166f-4220-11f1-95f7-00155d1a2b22" {
+		t.Fatalf("a good plan: %v %q", err, st.store)
+	}
+	for name, spoil := range map[string]func(*models.StoreLayout){
+		"store":        func(v *models.StoreLayout) { v.StoreID = "x" },
+		"narrow":       func(v *models.StoreLayout) { v.Width = 199 },
+		"deep":         func(v *models.StoreLayout) { v.Depth = 6001 },
+		"door":         func(v *models.StoreLayout) { v.Door = 941 },
+		"status":       func(v *models.StoreLayout) { v.Status = "new" },
+		"twice":        func(v *models.StoreLayout) { v.Units[1].ID = 1 },
+		"out of hall":  func(v *models.StoreLayout) { v.Units[0].X = 1000 },
+		"above":        func(v *models.StoreLayout) { v.Units[0].Y = -1 },
+		"turned by 45": func(v *models.StoreLayout) { v.Units[0].Rot = 45 },
+	} {
+		v := good()
+		spoil(&v)
+		if err := s.SaveStoreLayout(context.Background(), v); !errors.Is(err, services.ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 
 	"rms/internal/domain/models"
 	"rms/internal/storage"
@@ -17,7 +18,7 @@ import (
 // shelfLifeEff gives the CTEs (after WITH RECURSIVE) of the rules in force of the products of the query products (a
 // column id): slc — the groups of the own hierarchy above every product (found by its code) with their depth — its
 // own node 1, then the product group, then the category; sls — the rules of the product (depth 0) and of the groups;
-// eff(product_id,shelf_life,task,ret,markdown) — the shelf life of the product and every part of the rules from the
+// eff(product_id,shelf_life,task,ret,markdown,writeoff) — the shelf life of the product and every part of the rules from the
 // nearest place it is set (NULL — nowhere).
 func shelfLifeEff(products string) string {
 	part := func(k string) string {
@@ -31,7 +32,7 @@ func shelfLifeEff(products string) string {
  sls AS (SELECT r.product_id,0 AS depth,r.rule FROM shelf_life_rules r JOIN slb ON slb.id=r.product_id
   UNION ALL SELECT c.product_id,c.depth,r.rule FROM slc c JOIN shelf_life_rules r ON r.category=c.category AND r.grp=c.grp AND r.subgroup=c.subgroup),
  eff AS (SELECT b.id AS product_id,(SELECT shelf_life FROM shelf_life_rules WHERE product_id=b.id) AS shelf_life,` +
-		part("task") + ` AS task,` + part("return") + ` AS ret,` + part("markdown") + ` AS markdown FROM slb b)`
+		part("task") + ` AS task,` + part("return") + ` AS ret,` + part("markdown") + ` AS markdown,` + part("writeoff") + ` AS writeoff FROM slb b)`
 }
 
 // shelfLifeOnSale is true for a date of a lot l still on sale: some left, no request or a markdown.
@@ -224,7 +225,8 @@ func (s *Storage) DeleteMarkdownScheme(ctx context.Context, id int64) error {
 }
 
 // SetShelfLifeRule replaces the rules of a group of the own hierarchy (group; its node id) or of a product: no parts
-// and no shelf life remove them. An unknown group or product is not found; a scheme not in the book is invalid.
+// and no shelf life remove them. An unknown group or product is not found; a scheme or a rule of the approval not in the
+// book is invalid.
 func (s *Storage) SetShelfLifeRule(ctx context.Context, group bool, id uuid.UUID, in models.ShelfLifeRuleInput, user int64) error {
 	rule, err := json.Marshal(in.Rule)
 	if err != nil {
@@ -256,14 +258,8 @@ func (s *Storage) SetShelfLifeRule(ctx context.Context, group bool, id uuid.UUID
 			return storage.ErrNotFound
 		}
 	}
-	if in.Rule.Markdown != nil && in.Rule.Markdown.Scheme != 0 {
-		var exists bool
-		if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM markdown_schemes WHERE id=$1 FOR KEY SHARE)", in.Rule.Markdown.Scheme).Scan(&exists); err != nil {
-			return err
-		}
-		if !exists {
-			return storage.ErrInvalid
-		}
+	if err = checkShelfLifeRule(ctx, tx, in.Rule); err != nil {
+		return err
 	}
 	if string(rule) == "{}" && in.ShelfLife == nil {
 		_, err = tx.ExecContext(ctx, "DELETE FROM shelf_life_rules WHERE "+where, args...)
@@ -281,6 +277,82 @@ func (s *Storage) SetShelfLifeRule(ctx context.Context, group bool, id uuid.UUID
 		return personnelError(err)
 	}
 	return personnelError(tx.Commit())
+}
+
+// SetShelfLifeRules changes some parts of the rules of many products in one transaction: all of them or none. An unknown
+// product is not found; a scheme or a rule of the approval not in the book is invalid.
+func (s *Storage) SetShelfLifeRules(ctx context.Context, in models.ShelfLifeRulesInput, user int64) error {
+	set, err := json.Marshal(in.Set)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	ids := make([]string, len(in.Products))
+	for i, id := range in.Products {
+		ids[i] = id.String()
+	}
+	var known int
+	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM products WHERE id=ANY($1::uuid[])", pq.Array(ids)).Scan(&known); err != nil {
+		return err
+	}
+	if known != len(ids) {
+		return storage.ErrNotFound
+	}
+	if err = checkShelfLifeRule(ctx, tx, in.Set); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO shelf_life_rules(product_id,rule,updated_by) SELECT id,$2::jsonb,$4 FROM unnest($1::uuid[]) id ORDER BY id
+ ON CONFLICT (product_id) WHERE product_id IS NOT NULL DO UPDATE SET rule=(shelf_life_rules.rule-$3::text[])||EXCLUDED.rule,updated_by=EXCLUDED.updated_by,updated_at=CURRENT_TIMESTAMP`,
+		pq.Array(ids), string(set), pq.Array(append([]string{}, in.Clear...)), user); err != nil {
+		return personnelError(err)
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM shelf_life_rules WHERE product_id=ANY($1::uuid[]) AND rule='{}'::jsonb AND shelf_life IS NULL", pq.Array(ids)); err != nil {
+		return err
+	}
+	return personnelError(tx.Commit())
+}
+
+// checkShelfLifeRule tells whether the scheme and the rules of the approval chosen in the parts are in the book (invalid
+// otherwise) and keeps them till the end of the transaction.
+func checkShelfLifeRule(ctx context.Context, tx *sql.Tx, r models.ShelfLifeRule) error {
+	if r.Markdown != nil && r.Markdown.Scheme != 0 {
+		var exists bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM markdown_schemes WHERE id=$1 FOR KEY SHARE)", r.Markdown.Scheme).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return storage.ErrInvalid
+		}
+	}
+	for kind, chosen := range chosenRules(r) {
+		var exists bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM request_rules WHERE id=$1 AND kind=$2 FOR KEY SHARE)", chosen, kind).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return storage.ErrInvalid
+		}
+	}
+	return nil
+}
+
+// chosenRules gives the rules of the automatic approval chosen in the parts, by the kind of the request.
+func chosenRules(r models.ShelfLifeRule) map[string]int64 {
+	out := map[string]int64{}
+	if r.Markdown != nil && r.Markdown.Rule != 0 {
+		out[models.RequestMarkdown] = r.Markdown.Rule
+	}
+	if r.Return != nil && r.Return.Rule != 0 {
+		out[models.RequestReturn] = r.Return.Rule
+	}
+	if r.Writeoff != nil && r.Writeoff.Rule != 0 {
+		out[models.RequestWriteOff] = r.Writeoff.Rule
+	}
+	return out
 }
 
 // shelfLifeTaskHeader reads the task and tells whether it is a task «Контроль сроков годности» (not found otherwise).

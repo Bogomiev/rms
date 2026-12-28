@@ -42,6 +42,8 @@ type Storage interface {
 	UpdateSupplyRequests(ctx context.Context, ids []int64, today string, change func(*models.SupplyRequest, models.SupplyCatalog) error) error
 	DeleteSupplyRequest(context.Context, int64) error
 	UserName(context.Context, int64) (string, error)
+	PickerName(context.Context, int64) (string, error)
+	PickerByBadge(context.Context, string) (models.SupplyPickerFound, error)
 }
 
 type Service struct {

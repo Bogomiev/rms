@@ -21,7 +21,6 @@ type stub struct {
 	added   models.MarkdownInput
 	photo   models.MarkdownPhoto
 	pending   error
-	due       []any
 	withdrawn int64
 	listed    []string
 	sent      models.ReturnRequest
@@ -43,10 +42,6 @@ func (s *stub) Markdown(_ context.Context, id int64, _ string) (models.Markdown,
 		return v, nil
 	}
 	return models.Markdown{ID: id}, nil
-}
-func (s *stub) ApproveDueMarkdowns(_ context.Context, after time.Duration, discount int, tz string) (int64, error) {
-	s.due = []any{after, discount, tz}
-	return 2, nil
 }
 func (s *stub) MarkdownPending(context.Context, int64) error { return s.pending }
 func (s *stub) WithdrawMarkdown(_ context.Context, id int64, _ int64, _ string) error {
@@ -248,15 +243,6 @@ func TestWithdraw(t *testing.T) {
 		t.Fatal(err, st.withdrawn)
 	}
 
-}
-
-func TestAutoApprove(t *testing.T) {
-	st := &stub{}
-	s := New(st, nil, "Europe/Moscow")
-	ctx := context.Background()
-	if n, err := s.ApproveDue(ctx); err != nil || n != 2 || st.due[0] != 20*time.Minute || st.due[1] != 30 || st.due[2] != "Europe/Moscow" {
-		t.Fatalf("approve due: %d %v %v", n, err, st.due)
-	}
 }
 
 func TestPhotos(t *testing.T) {

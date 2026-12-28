@@ -15,10 +15,10 @@ func TestStoreRoleMigration(t *testing.T) {
 	s := authTestStorage(t)
 	ctx := context.Background()
 	for _, q := range []string{
-		// The role of migration 058 has an application 039 does not know yet.
-		`DELETE FROM position_roles WHERE role_id=(SELECT id FROM roles WHERE name='supplies-picker')`,
-		`DELETE FROM positions WHERE name='supplies-picker'`,
-		`DELETE FROM roles WHERE name='supplies-picker'`,
+		// The roles of migrations 058 and 061 have applications 039 does not know yet.
+		`DELETE FROM position_roles WHERE role_id IN (SELECT id FROM roles WHERE name IN ('supplies-picker','technician'))`,
+		`DELETE FROM positions WHERE name IN ('supplies-picker','technician')`,
+		`DELETE FROM roles WHERE name IN ('supplies-picker','technician')`,
 		`DELETE FROM position_roles WHERE role_id=(SELECT id FROM roles WHERE name='store')`,
 		`DELETE FROM roles WHERE name='store'`,
 		`ALTER TABLE positions DROP COLUMN title`,

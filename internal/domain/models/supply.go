@@ -293,8 +293,21 @@ type SupplyStoreView struct {
 	Requests []SupplyRequest `json:"requests"`
 }
 
+// SupplyPicker is who gathers: the warehouse signs in as one user, every picker comes in by the badge — a user of his own. 0 —
+// the user signed in.
+type SupplyPicker struct {
+	Picker int64 `json:"picker"`
+}
+
+// SupplyPickerFound is the picker with the badge scanned.
+type SupplyPickerFound struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
 // SupplyMark is a mark of the picker on a line: gathered (Quantity — how many there are) or not.
 type SupplyMark struct {
+	SupplyPicker
 	Picked   bool `json:"picked"`
 	Quantity int  `json:"quantity"`
 }

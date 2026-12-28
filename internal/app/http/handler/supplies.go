@@ -45,10 +45,11 @@ type SupplyService interface {
 	Edit(ctx context.Context, id int64, store string, user int64) (models.SupplyRequest, error)
 	Accept(ctx context.Context, id int64, in models.SupplyAccept, user int64) (models.SupplyRequest, error)
 	Queue(context.Context) (models.SupplyStoreView, error)
+	PickerByBadge(context.Context, string) (models.SupplyPickerFound, error)
 	Find(context.Context, int64) (models.SupplyFound, error)
 	Mark(ctx context.Context, id, item int64, in models.SupplyMark, user int64) (models.SupplyRequest, error)
-	Ship(ctx context.Context, id, user int64) (models.SupplyRequest, error)
-	Undo(ctx context.Context, id, user int64) (models.SupplyRequest, error)
+	Ship(ctx context.Context, id int64, in models.SupplyPicker, user int64) (models.SupplyRequest, error)
+	Undo(ctx context.Context, id int64, in models.SupplyPicker, user int64) (models.SupplyRequest, error)
 }
 
 func (h *Handler) ConfigureSupplies(s SupplyService) { h.supplies = s }
@@ -325,11 +326,23 @@ func (h *Handler) SubmitSupplyRequest(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) BackSupplyRequest(w http.ResponseWriter, r *http.Request) {
 	h.supplyStep(w, r, h.supplies.Back)
 }
+
+// SupplyPickerByBadge is the picker with the badge scanned on the device of the warehouse.
+func (h *Handler) SupplyPickerByBadge(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Badge string `json:"badge"`
+	}
+	if !decodeRequest(w, r, &in) {
+		return
+	}
+	v, e := h.supplies.PickerByBadge(r.Context(), in.Badge)
+	supplyResponse(w, r, v, e)
+}
 func (h *Handler) ShipSupplyRequest(w http.ResponseWriter, r *http.Request) {
-	h.supplyStep(w, r, h.supplies.Ship)
+	supplyBody(w, r, h.supplies.Ship)
 }
 func (h *Handler) UndoSupplyRequest(w http.ResponseWriter, r *http.Request) {
-	h.supplyStep(w, r, h.supplies.Undo)
+	supplyBody(w, r, h.supplies.Undo)
 }
 
 // supplyBody runs a change of the request {id} with a body.
