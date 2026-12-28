@@ -122,6 +122,13 @@ func TestStoreDirectory(t *testing.T) {
 	}
 
 	// An owner a store has is not deleted.
+	testing := true
+	if err := s.PatchStores(ctx, []string{b}, models.StorePatch{Testing: &testing}); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := s.DirectoryStores(ctx, []string{a, b}); err != nil || !v[0].Testing || v[1].Testing {
+		t.Fatalf("testing %+v %v", v, err)
+	}
 	if err := s.PatchStores(ctx, []string{b}, models.StorePatch{Owner: id(owner.ID)}); err != nil {
 		t.Fatal(err)
 	}

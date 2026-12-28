@@ -24,6 +24,7 @@ type DirectoryStore struct {
 	Owner       *int64            `json:"owner_id"`
 	Hours       *StoreHours       `json:"hours"`
 	SpecialDays []StoreSpecialDay `json:"special_days"`
+	Testing     bool              `json:"testing"` // its site shows what is hidden from the other stores
 }
 
 // StoreCard is the card of a store for «АРМ ТУ»: the store of the directory (all its special days) with the owners, the
@@ -81,6 +82,7 @@ type StorePatch struct {
 	Owner        *int64             `json:"owner_id"`
 	Hours        *StoreHours        `json:"hours"`
 	SpecialDays  *[]StoreSpecialDay `json:"special_days"`
+	Testing      *bool              `json:"testing"`
 }
 
 // StoresPatch changes several stores at once (the group change of the directory).

@@ -145,7 +145,7 @@ func (s *Service) journal(ctx context.Context, t models.TemperatureTime, m momen
 		index[v.ID] = v
 		if v.NA = notMeasured(*v, t.Day); v.NA == "" {
 			// The day a store gets its equipment entered is not held against it.
-			begun := started != "" && t.Day >= started && t.Day > v.ColdDay
+			begun := (v.Testing || started != "" && t.Day >= started) && t.Day > v.ColdDay
 			v.Morning = slot(models.TemperatureMorning, *v, slots[v.ID+models.TemperatureMorning], m, today, begun)
 			v.Evening = slot(models.TemperatureEvening, *v, slots[v.ID+models.TemperatureEvening], m, today, begun)
 		}
@@ -187,7 +187,7 @@ func (s *Service) Day(ctx context.Context, day string) (models.TemperatureDay, e
 	out := models.TemperatureDay{TemperatureTime: t, Started: started, Stores: []models.TemperatureStore{}, Problems: []models.TemperatureUnit{}}
 	open := map[string]bool{}
 	for _, v := range stores {
-		if v.Status == "on" {
+		if v.Status == "on" || v.Testing {
 			open[v.ID] = true
 			out.Stores = append(out.Stores, v)
 		}

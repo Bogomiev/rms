@@ -99,6 +99,7 @@ type TemperatureStore struct {
 	Last    string          `json:"last"`
 
 	Status  string `json:"-"`
+	Testing bool   `json:"-"`
 	DayOff  bool   `json:"-"`
 	Units   int    `json:"-"`
 	Cold    int    `json:"-"`

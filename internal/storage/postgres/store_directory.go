@@ -13,7 +13,7 @@ import (
 )
 
 const directoryStoreColumns = `s.id,s.code,s.name,s.address,s.price_type,s.price_type_promo,s.sale_point_tag,s.created_at,s.updated_at,
- s.status,COALESCE(to_char(s.status_date,'YYYY-MM-DD'),''),s.format,s.region_id,s.tu_user_id,s.owner_id,s.hours`
+ s.status,COALESCE(to_char(s.status_date,'YYYY-MM-DD'),''),s.format,s.region_id,s.tu_user_id,s.owner_id,s.hours,s.testing`
 
 // StoreDirectory is the stores directory of the administration: the stores by code, the owners and the users.
 func (s *Storage) StoreDirectory(ctx context.Context) (models.StoreDirectory, error) {
@@ -65,7 +65,7 @@ func (s *Storage) DirectoryStores(ctx context.Context, ids []string) ([]models.D
 		var tu, owner, region sql.NullInt64
 		var hours []byte
 		if err := rows.Scan(&v.ID, &v.Code, &v.Name, &v.Address, &v.PriceType, &v.PriceTypePromo, &v.SalePointTag, &v.CreatedAt, &v.UpdatedAt,
-			&v.Status, &v.StatusDate, &v.Format, &region, &tu, &owner, &hours); err != nil {
+			&v.Status, &v.StatusDate, &v.Format, &region, &tu, &owner, &hours, &v.Testing); err != nil {
 			return nil, err
 		}
 		v.Store.CreatedAt, v.Store.UpdatedAt = v.CreatedAt, v.UpdatedAt
@@ -112,6 +112,13 @@ func (s *Storage) DirectoryStores(ctx context.Context, ids []string) ([]models.D
 	return result, days.Err()
 }
 
+// StoreTesting tells whether the store is a testing one; an unknown store — ErrNotFound.
+func (s *Storage) StoreTesting(ctx context.Context, id string) (bool, error) {
+	var on bool
+	err := s.db.QueryRowContext(ctx, "SELECT testing FROM stores WHERE id=$1::uuid", id).Scan(&on)
+	return on, personnelError(err)
+}
+
 // PatchStores changes the stores (validated by the service): one or several at once. A store not found — ErrNotFound,
 // a missing user or owner — ErrConflict.
 func (s *Storage) PatchStores(ctx context.Context, ids []string, p models.StorePatch) error {
@@ -146,6 +153,9 @@ func (s *Storage) PatchStores(ctx context.Context, ids []string, p models.StoreP
 	}
 	if p.Format != nil {
 		set("format=$%d", *p.Format)
+	}
+	if p.Testing != nil {
+		set("testing=$%d", *p.Testing)
 	}
 	if p.Region != nil {
 		set("region_id=NULLIF($%d::bigint,0)", *p.Region)

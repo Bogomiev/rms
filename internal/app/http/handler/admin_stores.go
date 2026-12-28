@@ -15,6 +15,7 @@ import (
 type StoreDirectoryService interface {
 	Directory(context.Context) (models.StoreDirectory, error)
 	PatchStores(context.Context, []string, models.StorePatch) ([]models.DirectoryStore, error)
+	Testing(context.Context, string) (bool, error)
 	Card(context.Context, string) (models.StoreCard, error)
 	PatchCard(context.Context, string, models.StorePatch) (models.DirectoryStore, error)
 	Owners(context.Context) ([]models.StoreOwner, error)
@@ -26,6 +27,16 @@ type StoreDirectoryService interface {
 }
 
 func (h *Handler) ConfigureStoreDirectory(s StoreDirectoryService) { h.storeDirectory = s }
+
+// StoreTesting tells the site of a store whether it is a testing one.
+func (h *Handler) StoreTesting(w http.ResponseWriter, r *http.Request) {
+	on, err := h.storeDirectory.Testing(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	resourceResponse(w, r, map[string]bool{"testing": on})
+}
 
 type adminStore struct {
 	models.Store
