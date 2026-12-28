@@ -22,6 +22,7 @@ type Storage interface {
 	SaveMarkdownScheme(context.Context, models.MarkdownScheme) (models.MarkdownScheme, error)
 	DeleteMarkdownScheme(context.Context, int64) error
 	SetShelfLifeRule(context.Context, bool, uuid.UUID, models.ShelfLifeRuleInput, int64) error
+	SetShelfLifeRules(context.Context, models.ShelfLifeRulesInput, int64) error
 	ShelfLifeTask(context.Context, int64, string) (models.ShelfLifeTask, error)
 	SetShelfLifeItem(context.Context, int64, uuid.UUID, []models.ShelfLifeLot, int64, string) (string, error)
 	ShelfLifeTasks(context.Context, int, string) (models.ShelfLifeTasks, error)
@@ -121,7 +122,10 @@ func (s *Service) DeleteScheme(ctx context.Context, id int64) error {
 
 func days(v int, min int) bool { return v >= min && v <= maxDays }
 
-// validRule checks the parts of the rules set (see models.ShelfLifeRule); a mode without days or a scheme has none.
+func validApproval(mode string, rule int64) bool { return rule == 0 || rule > 0 && mode == "auto" }
+
+// validRule checks the parts of the rules set (see models.ShelfLifeRule); a mode without days has none, a rule of the
+// approval is chosen for the automatic mode only.
 func validRule(r models.ShelfLifeRule) bool {
 	if a := r.Accept; a != nil && !(a.Mode == "pct" && a.Value >= 1 && a.Value <= 100 || a.Mode == "days" && days(a.Value, 1)) {
 		return false
@@ -129,13 +133,13 @@ func validRule(r models.ShelfLifeRule) bool {
 	if t := r.Task; t != nil && !(t.Mode == "always" && t.Days == 0 || t.Mode == "manual" && t.Days == 0 || t.Mode == "left" && days(t.Days, 1)) {
 		return false
 	}
-	if v := r.Return; v != nil && !(v.Mode == "none" && v.Days == 0 || (v.Mode == "approve" || v.Mode == "auto") && days(v.Days, 0)) {
+	if v := r.Return; v != nil && (!validApproval(v.Mode, v.Rule) || !(v.Mode == "none" && v.Days == 0 || (v.Mode == "approve" || v.Mode == "auto") && days(v.Days, 0))) {
 		return false
 	}
-	if m := r.Markdown; m != nil && !(m.Mode == "none" && m.Days == 0 && m.Scheme == 0 || (m.Mode == "approve" || m.Mode == "auto") && m.Scheme > 0 && days(m.Days, 0)) {
+	if m := r.Markdown; m != nil && (!validApproval(m.Mode, m.Rule) || !(m.Mode == "none" && m.Days == 0 && m.Scheme == 0 || (m.Mode == "approve" || m.Mode == "auto") && m.Scheme >= 0 && days(m.Days, 0))) {
 		return false
 	}
-	if w := r.Writeoff; w != nil && !((w.Utilization == "store" || w.Utilization == "hand") && (w.Result == "store" || w.Result == "office") && w.Compensation >= 0 && w.Compensation <= 100) {
+	if w := r.Writeoff; w != nil && (!validApproval(w.Mode, w.Rule) || w.Mode != "" && w.Mode != "approve" && w.Mode != "auto" || !((w.Utilization == "store" || w.Utilization == "hand") && (w.Result == "store" || w.Result == "office") && w.Compensation >= 0 && w.Compensation <= 100)) {
 		return false
 	}
 	return true
@@ -148,6 +152,31 @@ func (s *Service) SetRule(ctx context.Context, group bool, id uuid.UUID, in mode
 		return services.ErrInvalid
 	}
 	return services.PersonnelError(s.storage.SetShelfLifeRule(ctx, group, id, in, user))
+}
+
+// maxProducts is how many products are changed at once.
+const maxProducts = 10000
+
+// SetRules changes some parts of the rules of many products at once: of all of them or of none. A part is set or given
+// back to the classifier, at least one is changed.
+func (s *Service) SetRules(ctx context.Context, in models.ShelfLifeRulesInput, user int64) error {
+	set := map[string]bool{"accept": in.Set.Accept != nil, "task": in.Set.Task != nil, "return": in.Set.Return != nil, "markdown": in.Set.Markdown != nil, "writeoff": in.Set.Writeoff != nil}
+	for _, part := range in.Clear {
+		if used, known := set[part]; !known || used {
+			return services.ErrInvalid
+		}
+	}
+	if len(in.Clear) == 0 && in.Set == (models.ShelfLifeRule{}) || user <= 0 || len(in.Products) == 0 || len(in.Products) > maxProducts || !validRule(in.Set) {
+		return services.ErrInvalid
+	}
+	seen := make(map[uuid.UUID]bool, len(in.Products))
+	for _, id := range in.Products {
+		if id == uuid.Nil || seen[id] {
+			return services.ErrInvalid
+		}
+		seen[id] = true
+	}
+	return services.PersonnelError(s.storage.SetShelfLifeRules(ctx, in, user))
 }
 
 // Task is the store screen of a task «Контроль сроков годности».

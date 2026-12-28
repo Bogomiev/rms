@@ -38,9 +38,11 @@ const (
 	AppSupplies = "supplies"
 	// AppSuppliesPicking is the picking of these requests by the warehouse (a page of its own, not in the office panel).
 	AppSuppliesPicking = "supplies-picking"
+	// AppEquipmentService is the requests of the equipment for the technicians (a page of its own, not in the office panel).
+	AppEquipmentService = "equipment-service"
 )
 
-var RoleApps = []string{AppStore, AppStoppers, AppTerritory, AppEquipment, AppSalesPlans, AppMerchandiser, AppPricing, AppFranchise, AppSupplies, AppSuppliesPicking}
+var RoleApps = []string{AppStore, AppStoppers, AppTerritory, AppEquipment, AppSalesPlans, AppMerchandiser, AppPricing, AppFranchise, AppSupplies, AppSuppliesPicking, AppEquipmentService}
 
 // Position is a position of the users: Name — its code (RMS knows the admin position by it), Title — for people.
 type Position struct {
@@ -64,6 +66,8 @@ type UserInput struct {
 	OwnerID *int64 `json:"owner_id"`
 	// PinSecret: the new PIN sealed for the administration (set by the service with the hash).
 	PinSecret string `json:"-"`
+	// Badge: the barcode of the badge of a new user (set by «Исполнители»; a change of a user keeps the badge).
+	Badge string `json:"-"`
 }
 
 // UserCredentials: a new token and PIN of a user to hand over.

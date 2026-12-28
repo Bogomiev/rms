@@ -131,7 +131,7 @@ type markdownApprover interface {
 	ApproveDue(context.Context) (int64, error)
 }
 
-// markdownApproveJob approves markdown positions pending for 20 minutes (see markdown.AutoApproveAfter).
+// markdownApproveJob approves the requests of the stores that are due (see requestrule.ApproveDue).
 func markdownApproveJob(log *slog.Logger, markdowns markdownApprover) scheduler.Job {
 	return func(ctx context.Context) error {
 		count, err := markdowns.ApproveDue(ctx)
@@ -139,7 +139,7 @@ func markdownApproveJob(log *slog.Logger, markdowns markdownApprover) scheduler.
 			return err
 		}
 		if count > 0 {
-			log.Info("markdowns approved automatically", "count", count)
+			log.Info("goods requests approved automatically", "count", count)
 		}
 		return nil
 	}

@@ -105,6 +105,39 @@ func TestStoreEquipment(t *testing.T) {
 		t.Fatalf("stores order or counts: %+v", stores)
 	}
 
+	// The plan: the hall, the status and the units on it are saved as a whole; a unit of another store or deleted is passed over.
+	if v := byID[store]; v.Hall != nil || v.Layout != models.LayoutDev || v.Placed != 0 || units[0].Plan != nil {
+		t.Fatalf("a plan not drawn: %+v %+v", v, units[0])
+	}
+	layout := func(spots ...models.StoreLayoutUnit) models.EquipmentStore {
+		t.Helper()
+		if err := s.SaveStoreLayout(ctx, models.StoreLayout{StoreID: store, StoreHall: models.StoreHall{Width: 1000, Depth: 640, Door: 450}, Status: models.LayoutReview, Units: spots}); err != nil {
+			t.Fatal(err)
+		}
+		all, err := s.EquipmentStores(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return all[0]
+	}
+	spot := models.PlanSpot{X: 0, Y: 120, Rot: 270}
+	if v := layout(models.StoreLayoutUnit{ID: b.ID, PlanSpot: spot}, models.StoreLayoutUnit{ID: c.ID, PlanSpot: models.PlanSpot{X: 500}}, models.StoreLayoutUnit{ID: d.ID, PlanSpot: spot}, models.StoreLayoutUnit{ID: a.ID, PlanSpot: spot}); v.Placed != 2 || v.Hall == nil || *v.Hall != (models.StoreHall{Width: 1000, Depth: 640, Door: 450}) || v.Layout != models.LayoutReview || v.Total != 3 {
+		t.Fatalf("the plan: %+v", v)
+	}
+	units, _ = s.StoreEquipment(ctx, store)
+	if units[0].Plan == nil || *units[0].Plan != spot {
+		t.Fatalf("the place of a unit: %+v", units[0])
+	}
+	if v := layout(models.StoreLayoutUnit{ID: c.ID, PlanSpot: spot}); v.Placed != 1 {
+		t.Fatalf("a unit off the plan: %+v", v)
+	}
+	if v := layout(); v.Placed != 0 {
+		t.Fatalf("an empty plan: %+v", v)
+	}
+	if err = s.SaveStoreLayout(ctx, models.StoreLayout{StoreID: "00000000-0000-0000-0000-000000000009", StoreHall: models.StoreHall{Width: 1000, Depth: 640, Door: 450}, Status: models.LayoutDev}); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("the plan of an unknown store: %v", err)
+	}
+
 	// A model or a type in use and a store with units are not deleted; a model in use does not move to another type.
 	if err = s.DeleteEquipmentModel(ctx, fridge2.ID); err != nil {
 		t.Fatalf("unused model: %v", err)

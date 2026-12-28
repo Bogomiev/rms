@@ -38,9 +38,14 @@ type Markdown struct {
 	CheckedAt string `json:"checked_at"`
 	// Manual: the office cancelled its approval — it waits for the office, RMS does not approve it automatically.
 	Manual bool `json:"manual"`
-	// AutoAt: when RMS approves the pending markdown automatically if the office does not decide it (a moment of RMS);
+	// AutoAt: when RMS approves the pending request automatically if the office does not decide it (a moment of RMS),
+	// Rule — the code of the rule that approves it then or approved it, Review — the approval is shown for the check;
 	// given to the office only, the store is not told that the approval is automatic.
 	AutoAt string `json:"auto_at,omitempty"`
+	Rule   string `json:"rule,omitempty"`
+	Review bool   `json:"review"`
+	// Judged: the rules looked at the request and left it to the office.
+	Judged bool `json:"-"`
 	// Marked: the product is marked (Честный ЗНАК); Marks — the marking codes of its units sent with the request.
 	Marked bool     `json:"marked"`
 	Marks  []string `json:"marks"`
@@ -79,6 +84,8 @@ type MarkdownInput struct {
 	Comment   string  `json:"comment"`
 	// Marks: the marking codes of a marked product, one per unit (none for another product).
 	Marks []string `json:"marks"`
+	// ReasonID: the typical reason (nil — not chosen: the rules are off, or an old page of the site; the office decides).
+	ReasonID *int64 `json:"reason_id"`
 }
 
 // GoodsSend sends the approved returns of a store to 1C (Seller — the seller of the store sending them) or writes off its
@@ -158,9 +165,11 @@ type StoreMerchandiser struct {
 	Merchandiser *int64 `json:"merchandiser_id"`
 }
 
-// RequestEvent is a change of a request: the status it got (held — the automatic approval was stopped), who changed it (empty — RMS) and when (a moment of RMS).
+// RequestEvent is a change of a request: the status it got (held — the automatic approval was stopped), who changed it
+// (empty — RMS), when (a moment of RMS) and the code of the rule that approved it.
 type RequestEvent struct {
 	Status string `json:"status"`
 	By     string `json:"by"`
 	At     string `json:"at"`
+	Rule   string `json:"rule,omitempty"`
 }

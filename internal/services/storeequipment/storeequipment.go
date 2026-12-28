@@ -16,6 +16,9 @@ const (
 	maxInvNoLength = 40
 	maxPlaceLength = 100
 	maxNameLength  = 80
+	// The sides of a hall and the least distance of the middle of the entrance from a corner, centimetres.
+	minHall, maxHall, minDoor = 200, 6000, 60
+	maxPlanUnits              = 1000
 )
 
 type Storage interface {
@@ -24,6 +27,7 @@ type Storage interface {
 	AddStoreEquipment(context.Context, models.StoreEquipmentInput) (models.StoreEquipment, error)
 	SaveStoreEquipment(context.Context, int64, models.StoreEquipmentInput) error
 	DeleteStoreEquipment(context.Context, int64) error
+	SaveStoreLayout(context.Context, models.StoreLayout) error
 }
 
 type Service struct{ storage Storage }
@@ -71,6 +75,24 @@ func (s *Service) SaveStoreEquipment(ctx context.Context, id int64, in models.St
 		return services.ErrInvalid
 	}
 	return services.PersonnelError(s.storage.SaveStoreEquipment(ctx, id, in))
+}
+
+// SaveStoreLayout saves the plan of a store as a whole: the hall, the status and where the units stand.
+func (s *Service) SaveStoreLayout(ctx context.Context, in models.StoreLayout) error {
+	id, ok := storeID(in.StoreID)
+	if !ok || in.Width < minHall || in.Width > maxHall || in.Depth < minHall || in.Depth > maxHall || in.Door < minDoor || in.Door > in.Width-minDoor ||
+		in.Status != models.LayoutDev && in.Status != models.LayoutReview && in.Status != models.LayoutOK || len(in.Units) > maxPlanUnits {
+		return services.ErrInvalid
+	}
+	seen := map[int64]bool{}
+	for _, u := range in.Units {
+		if u.ID <= 0 || seen[u.ID] || u.X < 0 || u.X >= in.Width || u.Y < 0 || u.Y >= in.Depth || u.Rot < 0 || u.Rot > 270 || u.Rot%90 != 0 {
+			return services.ErrInvalid
+		}
+		seen[u.ID] = true
+	}
+	in.StoreID = id
+	return services.PersonnelError(s.storage.SaveStoreLayout(ctx, in))
 }
 func (s *Service) DeleteStoreEquipment(ctx context.Context, id int64) error {
 	if id <= 0 {

@@ -35,39 +35,43 @@ type Config struct {
 }
 
 type Dependencies struct {
-	Returns     hdlr.ReturnRequestService
-	Tasks       hdlr.TaskService
-	Roles       hdlr.RoleService
-	Positions   hdlr.PositionService
-	Files       hdlr.FileService
-	Discounts   hdlr.DiscountService
-	Stoppers    hdlr.StopperService
-	Storage     hdlr.StorageGroupService
-	Equipment   hdlr.EquipmentTypeService
-	Models      hdlr.EquipmentModelService
-	Units       hdlr.StoreEquipmentService
-	Markdowns   hdlr.MarkdownService
-	Requests    hdlr.GoodsRequestService
-	ShelfLife   hdlr.ShelfLifeService
-	Pricing     hdlr.PricingService
-	SalesPlans  hdlr.SalesPlanService
-	Motivation  hdlr.MotivationService
-	Supplies    hdlr.SupplyService
-	Territory   hdlr.TerritoryService
-	StoreDir    hdlr.StoreDirectoryService
-	Franchise   hdlr.FranchiseService
-	Categories  hdlr.ProductCategoryService
-	PriceTags   hdlr.PriceTagService
-	Prices      hdlr.PriceService
-	Stocks      hdlr.StockService
-	ProductInfo hdlr.ProductInfoService
-	Marketplace hdlr.MarketplaceService
-	Logger      *slog.Logger
-	Auth        hdlr.AuthService
-	Users       hdlr.UserService
-	Tokens      hdlr.TokenVerifier
-	Products    hdlr.ProductService
-	Stores      hdlr.StoreService
+	Returns      hdlr.ReturnRequestService
+	Tasks        hdlr.TaskService
+	Roles        hdlr.RoleService
+	Positions    hdlr.PositionService
+	Files        hdlr.FileService
+	Discounts    hdlr.DiscountService
+	Stoppers     hdlr.StopperService
+	Storage      hdlr.StorageGroupService
+	Equipment    hdlr.EquipmentTypeService
+	Models       hdlr.EquipmentModelService
+	Units        hdlr.StoreEquipmentService
+	Temperature  hdlr.TemperatureService
+	Repairs      hdlr.EquipmentRequestService
+	Executors    hdlr.ExecutorService
+	Markdowns    hdlr.MarkdownService
+	Requests     hdlr.GoodsRequestService
+	ShelfLife    hdlr.ShelfLifeService
+	RequestRules hdlr.RequestRuleService
+	Pricing      hdlr.PricingService
+	SalesPlans   hdlr.SalesPlanService
+	Motivation   hdlr.MotivationService
+	Supplies     hdlr.SupplyService
+	Territory    hdlr.TerritoryService
+	StoreDir     hdlr.StoreDirectoryService
+	Franchise    hdlr.FranchiseService
+	Categories   hdlr.ProductCategoryService
+	PriceTags    hdlr.PriceTagService
+	Prices       hdlr.PriceService
+	Stocks       hdlr.StockService
+	ProductInfo  hdlr.ProductInfoService
+	Marketplace  hdlr.MarketplaceService
+	Logger       *slog.Logger
+	Auth         hdlr.AuthService
+	Users        hdlr.UserService
+	Tokens       hdlr.TokenVerifier
+	Products     hdlr.ProductService
+	Stores       hdlr.StoreService
 }
 
 func New(cfg Config, deps Dependencies) *App {
@@ -82,9 +86,12 @@ func New(cfg Config, deps Dependencies) *App {
 	handler.ConfigureEquipmentTypes(deps.Equipment)
 	handler.ConfigureEquipmentModels(deps.Models)
 	handler.ConfigureStoreEquipment(deps.Units)
+	handler.ConfigureTemperatures(deps.Temperature)
+	handler.ConfigureEquipmentRequests(deps.Repairs, deps.Executors)
 	handler.ConfigureMarkdowns(deps.Markdowns)
 	handler.ConfigureGoodsRequests(deps.Requests)
 	handler.ConfigureShelfLife(deps.ShelfLife)
+	handler.ConfigureRequestRules(deps.RequestRules)
 	handler.ConfigurePricing(deps.Pricing)
 	handler.ConfigureSalesPlans(deps.SalesPlans)
 	handler.ConfigureMotivation(deps.Motivation)
@@ -189,8 +196,52 @@ func New(cfg Config, deps Dependencies) *App {
 		r.Get("/", handler.StoreEquipmentList)
 		r.Get("/stores", handler.EquipmentStoreList)
 		r.Post("/", handler.CreateStoreEquipment)
+		r.Put("/layout", handler.SaveStoreLayout)
 		r.Put("/{id}", handler.SaveStoreEquipment)
 		r.Delete("/{id}", handler.DeleteStoreEquipment)
+	})
+	// «Журналы температур»: the office — for admins and the roles given «Оборудование»; the journal of today of a store and
+	// its checks — for any signed-in user (the panel of the store).
+	router.Route("/temperatures", func(r chi.Router) {
+		r.Use(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth))
+		r.Get("/store", handler.TemperatureStore)
+		r.Post("/store", handler.SaveTemperatures)
+		r.Group(func(r chi.Router) {
+			r.Use(handler.AppAccess(models.AppEquipment))
+			r.Get("/", handler.TemperatureDay)
+			r.Get("/stores/{store}", handler.TemperatureSheet)
+			r.Get("/units/{id}", handler.TemperatureLog)
+		})
+	})
+	// «Заявки» of the equipment: the office — for admins and the roles given «Оборудование»; the requests of a store — for any
+	// signed-in user; the page of a technician — for the roles given it.
+	router.Route("/equipment_requests", func(r chi.Router) {
+		r.Use(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth))
+		r.Get("/store", handler.StoreEquipmentRequests)
+		r.Group(func(r chi.Router) {
+			r.Use(handler.AppAccess(models.AppEquipmentService))
+			r.Get("/service", handler.TechnicianRequests)
+			r.Get("/service/{id}", handler.TechnicianCard)
+			r.Put("/service/{id}", handler.ActEquipmentRequest)
+			r.Get("/service/units/{id}", handler.TechnicianUnit)
+		})
+		r.Group(func(r chi.Router) {
+			r.Use(handler.AppAccess(models.AppEquipment))
+			r.Get("/", handler.EquipmentRequests)
+			r.Get("/{id}", handler.EquipmentRequest)
+			r.Put("/{id}/assign", handler.AssignEquipmentRequest)
+			r.Post("/contractors", handler.SaveEquipmentContractor)
+			r.Put("/contractors/{id}", handler.SaveEquipmentContractor)
+		})
+	})
+	// «Исполнители» of the administration: what the sellers, the pickers and the technicians did for a period.
+	router.Route("/admin/executors", func(r chi.Router) {
+		r.Use(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth))
+		r.Get("/", handler.Executors)
+		r.Post("/technicians", handler.AddTechnician)
+		r.Put("/technicians/{id}", handler.SaveTechnician)
+		r.Post("/pickers", handler.AddPicker)
+		r.Put("/pickers/{id}", handler.SavePicker)
 	})
 	// Sales plans of the stores by month: uploaded from Excel and corrected by hand; for admins and the roles given
 	// «Планы продаж».
@@ -235,6 +286,7 @@ func New(cfg Config, deps Dependencies) *App {
 		r.Group(func(r chi.Router) {
 			r.Use(handler.AppAccess(models.AppSuppliesPicking))
 			r.Get("/picking", handler.SupplyQueue)
+			r.Post("/picking/badge", handler.SupplyPickerByBadge)
 			r.Get("/picking/{id}", handler.FindSupplyRequest)
 			r.Put("/picking/{id}/lines/{item}", handler.MarkSupplyLine)
 			r.Put("/picking/{id}/ship", handler.ShipSupplyRequest)
@@ -300,7 +352,7 @@ func New(cfg Config, deps Dependencies) *App {
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/favorite_stores", handler.FavoriteStores)
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Put("/favorite_stores", handler.SetFavoriteStores)
 	// Markdowns: a store sends batches and finishes them (any signed-in user of the store); a batch is approved
-	// automatically 20 minutes after it is sent (the markdown_approve job).
+	// automatically (the markdown_approve job, see the package requestrule).
 	// «АРМ товароведа»: the requests of the stores for approval (markdowns, returns, write-offs) — for the roles given the
 	// application and the admins.
 	router.Route("/goods_requests", func(r chi.Router) {
@@ -314,6 +366,7 @@ func New(cfg Config, deps Dependencies) *App {
 		r.Get("/search", handler.SearchGoodsRequests)
 		r.Put("/settings", handler.SetGoodsRequestSettings)
 		r.Get("/{id}/history", handler.GoodsRequestHistory)
+		r.Get("/{id}/rule", handler.GoodsRequestRule)
 		// The stores assigned to the managers of the department (shared by the users of the application).
 		r.Get("/stores", handler.GoodsRequestStores)
 		r.Put("/stores/{store}", handler.SetStoreMerchandiser)
@@ -332,7 +385,23 @@ func New(cfg Config, deps Dependencies) *App {
 		r.Delete("/schemes/{id}", handler.DeleteMarkdownScheme)
 		r.Put("/groups/{id}", handler.SetShelfLifeRule(true))
 		r.Put("/products/{id}", handler.SetShelfLifeRule(false))
+		r.Put("/products", handler.SetShelfLifeRules)
 		r.Get("/tasks", handler.ShelfLifeTasks)
+	})
+	// «АРМ товароведа» → «Правила и сроки»: the typical reasons of the requests, the rules of their automatic approval,
+	// the variants of the discount and the switch of the approval by the rules.
+	router.Route("/request_rules", func(r chi.Router) {
+		r.Use(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.AppAccess(models.AppMerchandiser))
+		r.Get("/", handler.RequestRules)
+		r.Put("/mode", handler.SetRequestRulesMode)
+		r.Put("/discounts", handler.SetDiscountVariants)
+		r.Post("/reasons", handler.SaveRequestReason)
+		r.Put("/reasons/{id}", handler.SaveRequestReason)
+		r.Delete("/reasons/{id}", handler.DeleteRequestReason)
+		r.Post("/rules", handler.SaveRequestRule)
+		r.Post("/rules/test", handler.TestRequestRule)
+		r.Put("/rules/{id}", handler.SaveRequestRule)
+		r.Delete("/rules/{id}", handler.DeleteRequestRule)
 	})
 	// «АРМ ценообразователя»: the prices of 1C by the pricing models and the stores — for the roles given the
 	// application and the admins.
@@ -349,6 +418,7 @@ func New(cfg Config, deps Dependencies) *App {
 		r.Get("/", handler.StoreMarkdownList)
 		r.Post("/", handler.CreateMarkdown)
 		r.Get("/product", handler.MarkdownProduct)
+		r.Get("/reasons", handler.StoreRequestReasons)
 		r.Put("/{id}/finish", handler.FinishMarkdown)
 		r.Put("/{id}/withdraw", handler.WithdrawMarkdown)
 		r.Post("/send", handler.SendMarkdowns)

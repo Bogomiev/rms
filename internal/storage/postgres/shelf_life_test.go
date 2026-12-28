@@ -90,6 +90,39 @@ func TestShelfLifeTask(t *testing.T) {
 		t.Fatalf("setup products: %+v", setup.Products)
 	}
 
+	// Many products at once: the parts given are replaced or inherited again, the others and the shelf life stay; all or
+	// none of the products are changed.
+	accept := models.ShelfLifeRule{Accept: &models.ShelfLifeAccept{Mode: "days", Value: 3}}
+	rules := func() map[uuid.UUID]models.ShelfLifeProduct {
+		v, err := s.ShelfLifeSetup(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[uuid.UUID]models.ShelfLifeProduct{}
+		for _, p := range v.Products {
+			out[p.ID] = p
+		}
+		return out
+	}
+	if err = s.SetShelfLifeRules(ctx, models.ShelfLifeRulesInput{Products: []uuid.UUID{alone, uuid.New()}, Set: accept}, user); !errors.Is(err, storage.ErrNotFound) || rules()[alone].Rule.Accept != nil {
+		t.Fatal("unknown product among many:", err)
+	}
+	if err = s.SetShelfLifeRules(ctx, models.ShelfLifeRulesInput{Products: []uuid.UUID{alone}, Set: models.ShelfLifeRule{Return: &models.ShelfLifeReturn{Mode: "auto", Rule: 999}}}, user); !errors.Is(err, storage.ErrInvalid) {
+		t.Fatal("unknown rule for many:", err)
+	}
+	if err = s.SetShelfLifeRules(ctx, models.ShelfLifeRulesInput{Products: []uuid.UUID{alone, plain}, Set: accept}, user); err != nil {
+		t.Fatal(err)
+	}
+	if v := rules()[alone]; v.Rule.Accept == nil || v.Rule.Accept.Value != 3 || v.Rule.Task == nil || v.ShelfLife == nil || *v.ShelfLife != 10 {
+		t.Fatalf("a part of many: %+v", v)
+	}
+	if err = s.SetShelfLifeRules(ctx, models.ShelfLifeRulesInput{Products: []uuid.UUID{alone, plain}, Clear: []string{"accept"}}, user); err != nil {
+		t.Fatal(err)
+	}
+	if v := rules(); v[alone].Rule.Accept != nil || v[alone].Rule.Task == nil || v[plain].Rule.Accept != nil || v[plain].Rule.Task == nil {
+		t.Fatalf("a part given back: %+v", v)
+	}
+
 	// The task of today: the product of the group (always) and the one never checked (left); not the one out of stock,
 	// nor the one without the shelf life.
 	var typeID int64

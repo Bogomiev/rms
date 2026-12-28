@@ -226,7 +226,7 @@ func (s *Storage) AddUserWithPosition(ctx context.Context, in models.UserInput) 
 		return 0, err
 	}
 	var id int64
-	err = s.db.QueryRowContext(ctx, "INSERT INTO users(name,user_token,password,is_admin,position,login_blocked_until,owner_id,pin_secret) VALUES($1,$2,$3,$4,$5,$6,$7,NULLIF($8,'')) RETURNING id", in.Name, in.UserToken, in.Password, in.IsAdmin, in.Position, in.LoginBlockedUntil, in.OwnerID, in.PinSecret).Scan(&id)
+	err = s.db.QueryRowContext(ctx, "INSERT INTO users(name,user_token,password,is_admin,position,login_blocked_until,owner_id,pin_secret,badge) VALUES($1,$2,$3,$4,$5,$6,$7,NULLIF($8,''),$9) RETURNING id", in.Name, in.UserToken, in.Password, in.IsAdmin, in.Position, in.LoginBlockedUntil, in.OwnerID, in.PinSecret, in.Badge).Scan(&id)
 	return id, personnelError(err)
 }
 func (s *Storage) SaveUser(ctx context.Context, id int64, in models.UserInput) error {

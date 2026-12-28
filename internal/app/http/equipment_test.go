@@ -46,7 +46,13 @@ func TestEquipmentIsForAdminsOnly(t *testing.T) {
 		{"GET", "/equipment_types/"}, {"POST", "/equipment_types/"}, {"PUT", "/equipment_types/1"}, {"DELETE", "/equipment_types/1"},
 		{"GET", "/equipment_models/"}, {"POST", "/equipment_models/"}, {"PUT", "/equipment_models/1"}, {"DELETE", "/equipment_models/1"},
 		{"GET", "/store_equipment/?store_id=00000000-0000-0000-0000-000000000001"}, {"GET", "/store_equipment/stores"},
-		{"POST", "/store_equipment/"}, {"PUT", "/store_equipment/1"}, {"DELETE", "/store_equipment/1"},
+		{"POST", "/store_equipment/"}, {"PUT", "/store_equipment/layout"}, {"PUT", "/store_equipment/1"}, {"DELETE", "/store_equipment/1"},
+		{"GET", "/temperatures/"}, {"GET", "/temperatures/stores/00000000-0000-0000-0000-000000000001"}, {"GET", "/temperatures/units/1"},
+		{"GET", "/equipment_requests/"}, {"GET", "/equipment_requests/1"}, {"PUT", "/equipment_requests/1/assign"}, {"POST", "/equipment_requests/contractors"},
+		{"GET", "/equipment_requests/service"}, {"PUT", "/equipment_requests/service/1"}, {"GET", "/equipment_requests/service/units/1"},
+		{"GET", "/admin/executors/"}, {"PUT", "/admin/executors/technicians/1"}, {"POST", "/admin/executors/technicians"}, {"POST", "/admin/executors/pickers"}, {"PUT", "/admin/executors/pickers/1"},
+		{"GET", "/request_rules/"}, {"PUT", "/request_rules/mode"}, {"PUT", "/request_rules/discounts"}, {"POST", "/request_rules/reasons"}, {"POST", "/request_rules/rules"},
+		{"DELETE", "/request_rules/rules/1"}, {"GET", "/goods_requests/1/rule"},
 		{"GET", "/sales_plans/?year=2026"}, {"GET", "/sales_plans/log?year=2026"}, {"POST", "/sales_plans/import"}, {"PUT", "/sales_plans/plan"},
 	} {
 		for _, signedIn := range []bool{false, true} {
