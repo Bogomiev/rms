@@ -40,20 +40,18 @@ func (s *Storage) ExecutorSellers(ctx context.Context, from, to string) ([]model
 	return out, rows.Err()
 }
 
-// opensApp tells whether the roles of the user u open the application $n.
-func opensApp(n string) string {
-	return `EXISTS(SELECT 1 FROM position_roles pr JOIN role_apps ra ON ra.role_id=pr.role_id WHERE pr.position_id=u.position AND ra.app=` + n + `)`
-}
+// pickerTypes are the executors who gather the requests of «Хозснабжение» by the badge.
+const pickerTypes = "('picker','warehouse')"
 
-// ExecutorPickers lists the pickers — the users whose role opens the picking — with the requests of «Хозснабжение» they
+// ExecutorPickers lists the pickers with the requests of «Хозснабжение» they
 // gathered on the days, by the name; then the names no picker has now.
 func (s *Storage) ExecutorPickers(ctx context.Context, from, to string) ([]models.ExecutorPicker, error) {
-	rows, err := s.db.QueryContext(ctx, `WITH p AS (SELECT u.id,btrim(u.name) name,u.badge,`+personKey("u.name")+` k FROM users u WHERE `+opensApp("$3")+`),
+	rows, err := s.db.QueryContext(ctx, `WITH p AS (SELECT id,btrim(name) name,badge,`+personKey("name")+` k FROM executors WHERE type IN `+pickerTypes+` AND NOT blocked),
  d AS (SELECT `+personKey("r.picked_by")+` k,(array_agg(btrim(r.picked_by) ORDER BY r.picked_at DESC))[1] name,count(*) n,COALESCE(sum(i.n),0) positions,COALESCE(sum(i.pieces),0) pieces,to_char(max(r.picked_at),'YYYY-MM-DD') last
  FROM supply_requests r LEFT JOIN LATERAL (SELECT count(*) n,sum(shipped) pieces FROM supply_request_items WHERE request_id=r.id AND shipped>0) i ON true
  WHERE r.picked_at>=$1::date AND r.picked_at<$2::date+1 AND btrim(r.picked_by)<>'' GROUP BY 1)
  SELECT COALESCE(p.id,0),COALESCE(p.badge,''),COALESCE(p.name,d.name),COALESCE(d.n,0),COALESCE(d.positions,0),COALESCE(d.pieces,0),COALESCE(d.last,'')
- FROM p FULL JOIN d ON d.k=p.k ORDER BY 4 DESC,lower(COALESCE(p.name,d.name)),1`, from, to, models.AppSuppliesPicking)
+ FROM p FULL JOIN d ON d.k=p.k ORDER BY 4 DESC,lower(COALESCE(p.name,d.name)),1`, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -72,27 +70,22 @@ func (s *Storage) ExecutorPickers(ctx context.Context, from, to string) ([]model
 // PickerByBadge is the picker with the badge.
 func (s *Storage) PickerByBadge(ctx context.Context, badge string) (models.SupplyPickerFound, error) {
 	var v models.SupplyPickerFound
-	err := s.db.QueryRowContext(ctx, "SELECT u.id,u.name FROM users u WHERE u.badge<>'' AND upper(u.badge)=upper($1) AND "+opensApp("$2"), badge, models.AppSuppliesPicking).Scan(&v.ID, &v.Name)
+	err := s.db.QueryRowContext(ctx, "SELECT id,name FROM executors WHERE badge<>'' AND upper(badge)=upper($1) AND NOT blocked AND type IN "+pickerTypes, badge).Scan(&v.ID, &v.Name)
 	return v, personnelError(err)
 }
 
-// PickerName is the name of the picker; a user whose role does not open the picking is not found.
+// PickerName is the name of the picker; a blocked one is not found.
 func (s *Storage) PickerName(ctx context.Context, id int64) (string, error) {
 	var name string
-	err := s.db.QueryRowContext(ctx, "SELECT u.name FROM users u WHERE u.id=$1 AND "+opensApp("$2"), id, models.AppSuppliesPicking).Scan(&name)
+	err := s.db.QueryRowContext(ctx, "SELECT name FROM executors WHERE id=$1 AND NOT blocked AND type IN "+pickerTypes, id).Scan(&name)
 	return name, personnelError(err)
 }
 
 // PickerNamed tells whether another picker has the name: the requests gathered are known by it.
 func (s *Storage) PickerNamed(ctx context.Context, name string, but int64) (bool, error) {
 	var v bool
-	err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM users u WHERE u.id<>$2 AND "+personKey("u.name")+"="+personKey("$1::text")+" AND "+opensApp("$3")+")", name, but, models.AppSuppliesPicking).Scan(&v)
+	err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM executors WHERE id<>$2 AND "+personKey("name")+"="+personKey("$1::text")+" AND type IN "+pickerTypes+")", name, but).Scan(&v)
 	return v, err
-}
-
-// SavePicker saves the name and the badge of a picker.
-func (s *Storage) SavePicker(ctx context.Context, id int64, in models.PickerInput) error {
-	return affected(s.db.ExecContext(ctx, "UPDATE users u SET name=$2,badge=$3,updated_at=NOW() WHERE u.id=$1 AND "+opensApp("$4"), id, in.Name, in.Badge, models.AppSuppliesPicking))
 }
 
 // PositionFor is the position for a new executor: the one with the code, else one whose roles open the application and the

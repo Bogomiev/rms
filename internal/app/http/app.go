@@ -47,6 +47,8 @@ type Dependencies struct {
 	Models       hdlr.EquipmentModelService
 	Units        hdlr.StoreEquipmentService
 	Temperature  hdlr.TemperatureService
+	Schedules    hdlr.ScheduleService
+	PhotoReports hdlr.PhotoReportService
 	Repairs      hdlr.EquipmentRequestService
 	Executors    hdlr.ExecutorService
 	Markdowns    hdlr.MarkdownService
@@ -87,6 +89,8 @@ func New(cfg Config, deps Dependencies) *App {
 	handler.ConfigureEquipmentModels(deps.Models)
 	handler.ConfigureStoreEquipment(deps.Units)
 	handler.ConfigureTemperatures(deps.Temperature)
+	handler.ConfigureSchedules(deps.Schedules)
+	handler.ConfigurePhotoReports(deps.PhotoReports)
 	handler.ConfigureEquipmentRequests(deps.Repairs, deps.Executors)
 	handler.ConfigureMarkdowns(deps.Markdowns)
 	handler.ConfigureGoodsRequests(deps.Requests)
@@ -236,14 +240,49 @@ func New(cfg Config, deps Dependencies) *App {
 			r.Put("/contractors/{id}", handler.SaveEquipmentContractor)
 		})
 	})
-	// «Исполнители» of the administration: what the sellers, the pickers and the technicians did for a period.
+	// «Графики и табели» of «АРМ ТУ».
+	router.Route("/schedules", func(r chi.Router) {
+		r.Use(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.AppAccess(models.AppTerritory))
+		r.Get("/", handler.Schedule)
+		r.Put("/shifts", handler.SaveShifts)
+		r.Post("/people", handler.AddSchedulePerson)
+		r.Put("/people/{id}", handler.SaveSchedulePerson)
+		r.Put("/timesheets", handler.SaveTimesheetDay)
+		r.Delete("/timesheets/{id}/{day}", handler.ResetTimesheetDay)
+		r.Post("/exports", handler.ExportTimesheets)
+	})
+	// «Фотоотчёты»: a store shoots (any signed-in user), «АРМ ТУ» checks and sets what to shoot.
+	router.Route("/photo_reports", func(r chi.Router) {
+		r.Use(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth))
+		r.Get("/store", handler.StorePhotoReports)
+		r.Get("/photos/{photo}/content", handler.PhotoShotContent)
+		r.Post("/{id}/photos", handler.AddPhotoShot)
+		r.Delete("/{id}/photos/{photo}", handler.DeletePhotoShot)
+		r.Put("/{id}/skip", handler.SkipPhotoObject)
+		r.Put("/{id}/late", handler.LatePhotoReport)
+		r.Post("/{id}/send", handler.SendPhotoReport)
+		r.Group(func(r chi.Router) {
+			r.Use(handler.AppAccess(models.AppTerritory))
+			r.Get("/", handler.PhotoDay)
+			r.Get("/config", handler.PhotoConfig)
+			r.Put("/config/stores", handler.SetPhotoStores)
+			r.Post("/config/areas", handler.AddPhotoArea)
+			r.Put("/config/areas/{id}", handler.SavePhotoArea)
+			r.Delete("/config/areas/{id}", handler.DeletePhotoArea)
+			r.Get("/{id}", handler.PhotoReport)
+			r.Put("/{id}/check", handler.CheckPhotoReport)
+		})
+	})
+	// «Исполнители» of the administration: the people with their badges, and what they did for a period.
 	router.Route("/admin/executors", func(r chi.Router) {
 		r.Use(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth))
 		r.Get("/", handler.Executors)
-		r.Post("/technicians", handler.AddTechnician)
-		r.Put("/technicians/{id}", handler.SaveTechnician)
-		r.Post("/pickers", handler.AddPicker)
-		r.Put("/pickers/{id}", handler.SavePicker)
+		r.Get("/people", handler.ExecutorPeople)
+		r.Post("/people", handler.AddExecutor)
+		r.Put("/people/{id}", handler.SaveExecutor)
+		r.Delete("/people/{id}", handler.DeleteExecutor)
+		r.Post("/people/{id}/badge", handler.ReissueBadge)
+		r.Post("/printed", handler.PrintedBadges)
 	})
 	// Sales plans of the stores by month: uploaded from Excel and corrected by hand; for admins and the roles given
 	// «Планы продаж».
@@ -349,6 +388,10 @@ func New(cfg Config, deps Dependencies) *App {
 	})
 	// A seller of a store comes in or out (the site of the store; any signed-in user); the favourite stores of the user.
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Post("/sellers/events", handler.SellerEvent)
+	// The badge of a seller scanned in a store: the ones made by RMS and the blocked ones (before 1C is asked and after).
+	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Post("/sellers/check", handler.CheckSeller)
+	// «Войти админом»: an administrator works in a store as a seller without a badge.
+	router.With(hdlr.GetAdminMiddlewareFunc(tokenMaker, deps.Auth)).Post("/sellers/admin", handler.AdminSeller)
 	// The last action of the seller chosen on a device of a store (the site, at most every 5 minutes).
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Post("/sellers/activity", handler.SellerActivity)
 	router.With(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth)).Get("/favorite_stores", handler.FavoriteStores)

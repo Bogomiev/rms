@@ -66,8 +66,6 @@ type UserInput struct {
 	OwnerID *int64 `json:"owner_id"`
 	// PinSecret: the new PIN sealed for the administration (set by the service with the hash).
 	PinSecret string `json:"-"`
-	// Badge: the barcode of the badge of a new user (set by «Исполнители»; a change of a user keeps the badge).
-	Badge string `json:"-"`
 }
 
 // UserCredentials: a new token and PIN of a user to hand over.

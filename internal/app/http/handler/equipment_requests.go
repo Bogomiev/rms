@@ -25,10 +25,14 @@ type EquipmentRequestService interface {
 // ExecutorService is «Исполнители» of the administration.
 type ExecutorService interface {
 	List(ctx context.Context, from, to string) (models.Executors, error)
-	SaveTechnician(ctx context.Context, user int64, in models.TechnicianInput) error
-	AddTechnician(context.Context, models.TechnicianInput) (models.ExecutorCreated, error)
-	AddPicker(context.Context, models.PickerInput) (models.ExecutorCreated, error)
-	SavePicker(ctx context.Context, user int64, in models.PickerInput) error
+	People(context.Context) (models.ExecutorPeople, error)
+	Add(context.Context, models.ExecutorInput) (models.ExecutorCreated, error)
+	Save(context.Context, int64, models.ExecutorInput) error
+	Delete(context.Context, int64) error
+	Reissue(ctx context.Context, id int64, badge string) error
+	Printed(ctx context.Context, ids []int64) error
+	AdminSeller(context.Context, int64) (models.SellerChecked, error)
+	CheckSeller(context.Context, models.SellerCheck) (models.SellerChecked, error)
 }
 
 func (h *Handler) ConfigureEquipmentRequests(s EquipmentRequestService, e ExecutorService) {
@@ -142,56 +146,89 @@ func (h *Handler) Executors(w http.ResponseWriter, r *http.Request) {
 	supplyResponse(w, r, v, e)
 }
 
-// executorCreated answers with the new user, its token and PIN.
-func executorCreated(w http.ResponseWriter, r *http.Request, v models.ExecutorCreated, err error) {
-	if err == nil {
+// ExecutorPeople is the list of the executors with what their cards choose from.
+func (h *Handler) ExecutorPeople(w http.ResponseWriter, r *http.Request) {
+	v, e := h.executors.People(r.Context())
+	supplyResponse(w, r, v, e)
+}
+
+// AddExecutor makes an executor; a technician comes with the token and the PIN of the user.
+func (h *Handler) AddExecutor(w http.ResponseWriter, r *http.Request) {
+	var in models.ExecutorInput
+	if !decodeRequest(w, r, &in) {
+		return
+	}
+	v, e := h.executors.Add(r.Context(), in)
+	if e == nil {
 		render.Status(r, http.StatusCreated)
 	}
-	supplyResponse(w, r, v, err)
+	supplyResponse(w, r, v, e)
 }
 
-// AddTechnician makes a technician: {name, phone, region_ids}.
-func (h *Handler) AddTechnician(w http.ResponseWriter, r *http.Request) {
-	var in models.TechnicianInput
-	if !decodeRequest(w, r, &in) {
-		return
-	}
-	v, e := h.executors.AddTechnician(r.Context(), in)
-	executorCreated(w, r, v, e)
-}
-
-// AddPicker makes a picker of the warehouse: {name, badge}.
-func (h *Handler) AddPicker(w http.ResponseWriter, r *http.Request) {
-	var in models.PickerInput
-	if !decodeRequest(w, r, &in) {
-		return
-	}
-	v, e := h.executors.AddPicker(r.Context(), in)
-	executorCreated(w, r, v, e)
-}
-
-// SavePicker keeps the name and the badge of the picker {id}.
-func (h *Handler) SavePicker(w http.ResponseWriter, r *http.Request) {
+// SaveExecutor keeps the card of the executor {id}.
+func (h *Handler) SaveExecutor(w http.ResponseWriter, r *http.Request) {
 	id, ok := resourceID(w, r)
 	if !ok {
 		return
 	}
-	var in models.PickerInput
+	var in models.ExecutorInput
 	if !decodeRequest(w, r, &in) {
 		return
 	}
-	stopperResult(w, r, h.executors.SavePicker(r.Context(), id, in))
+	stopperResult(w, r, h.executors.Save(r.Context(), id, in))
 }
 
-// SaveTechnician keeps the name, the phone and the regions of the technician {id}.
-func (h *Handler) SaveTechnician(w http.ResponseWriter, r *http.Request) {
+// DeleteExecutor deletes the executor {id}.
+func (h *Handler) DeleteExecutor(w http.ResponseWriter, r *http.Request) {
 	id, ok := resourceID(w, r)
 	if !ok {
 		return
 	}
-	var in models.TechnicianInput
+	stopperResult(w, r, h.executors.Delete(r.Context(), id))
+}
+
+// ReissueBadge gives the executor {id} a new badge: {badge}, empty — a code made by RMS.
+func (h *Handler) ReissueBadge(w http.ResponseWriter, r *http.Request) {
+	id, ok := resourceID(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Badge string `json:"badge"`
+	}
 	if !decodeRequest(w, r, &in) {
 		return
 	}
-	stopperResult(w, r, h.executors.SaveTechnician(r.Context(), id, in))
+	stopperResult(w, r, h.executors.Reissue(r.Context(), id, in.Badge))
+}
+
+// PrintedBadges marks the badges of the executors printed: {ids}.
+func (h *Handler) PrintedBadges(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		IDs []int64 `json:"ids"`
+	}
+	if !decodeRequest(w, r, &in) {
+		return
+	}
+	stopperResult(w, r, h.executors.Printed(r.Context(), in.IDs))
+}
+
+// AdminSeller is the administrator signed in as a seller of a store.
+func (h *Handler) AdminSeller(w http.ResponseWriter, r *http.Request) {
+	user, ok := claimsUser(w, r)
+	if !ok {
+		return
+	}
+	v, e := h.executors.AdminSeller(r.Context(), user)
+	supplyResponse(w, r, v, e)
+}
+
+// CheckSeller tells whether the badge scanned in a store works: {badge, seller}.
+func (h *Handler) CheckSeller(w http.ResponseWriter, r *http.Request) {
+	var in models.SellerCheck
+	if !decodeRequest(w, r, &in) {
+		return
+	}
+	v, e := h.executors.CheckSeller(r.Context(), in)
+	supplyResponse(w, r, v, e)
 }

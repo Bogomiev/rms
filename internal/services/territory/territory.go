@@ -27,6 +27,7 @@ const (
 type Storage interface {
 	AddSellerEvent(context.Context, models.SellerEvent, int64, string) error
 	AddSellerActivity(context.Context, models.SellerEvent, string) error
+	EnsureSeller(ctx context.Context, in models.OneCSeller, store, badge string) (bool, error)
 	FavoriteStores(context.Context, int64) ([]string, error)
 	SetFavoriteStores(context.Context, int64, []string) error
 }
@@ -42,7 +43,20 @@ func New(s Storage, tz string) *Service { return &Service{storage: s, tz: tz, no
 
 func validStore(id string) bool { v, err := uuid.Parse(id); return err == nil && v != uuid.Nil }
 
-// SellerEvent records a seller of a store coming in («in») or out («out») on behalf of the signed-in user.
+// seller takes the seller into «Исполнители»; a blocked one is forbidden. An administrator is not taken there.
+func (s *Service) seller(ctx context.Context, in models.SellerEvent) error {
+	if strings.HasPrefix(in.SellerID, models.AdminSellerPrefix) {
+		return nil
+	}
+	blocked, err := s.storage.EnsureSeller(ctx, models.OneCSeller{ID: in.SellerID, Name: in.SellerName}, in.StoreID, "")
+	if err == nil && blocked {
+		return services.ErrForbidden
+	}
+	return services.PersonnelError(err)
+}
+
+// SellerEvent records a seller of a store coming in («in») or out («out») on behalf of the signed-in user; a blocked one does
+// not come in.
 func (s *Service) SellerEvent(ctx context.Context, in models.SellerEvent, user int64) error {
 	in.SellerID, in.SellerName = strings.TrimSpace(in.SellerID), strings.TrimSpace(in.SellerName)
 	if user <= 0 || !validStore(in.StoreID) || in.SellerID == "" || utf8.RuneCountInString(in.SellerID) > maxSellerID ||
@@ -52,11 +66,16 @@ func (s *Service) SellerEvent(ctx context.Context, in models.SellerEvent, user i
 	if in.At != nil && (in.At.Before(s.now().Add(-maxBackdate)) || in.At.After(s.now().Add(maxAhead))) {
 		return services.ErrInvalid
 	}
+	if in.Kind == kindIn {
+		if err := s.seller(ctx, in); err != nil {
+			return err
+		}
+	}
 	return services.PersonnelError(s.storage.AddSellerEvent(ctx, in, user, s.tz))
 }
 
 // SellerActivity records an action of a seller on a device of a store (the site reports it at most every 5 minutes);
-// the kind is not used.
+// the kind is not used. A blocked seller is forbidden: the device lets the seller go.
 func (s *Service) SellerActivity(ctx context.Context, in models.SellerEvent) error {
 	in.SellerID, in.SellerName = strings.TrimSpace(in.SellerID), strings.TrimSpace(in.SellerName)
 	if !validStore(in.StoreID) || in.SellerID == "" || utf8.RuneCountInString(in.SellerID) > maxSellerID || utf8.RuneCountInString(in.SellerName) > maxSellerName {
@@ -64,6 +83,9 @@ func (s *Service) SellerActivity(ctx context.Context, in models.SellerEvent) err
 	}
 	if in.At != nil && (in.At.Before(s.now().Add(-maxBackdate)) || in.At.After(s.now().Add(maxAhead))) {
 		return services.ErrInvalid
+	}
+	if err := s.seller(ctx, in); err != nil {
+		return err
 	}
 	return services.PersonnelError(s.storage.AddSellerActivity(ctx, in, s.tz))
 }
