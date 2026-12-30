@@ -245,7 +245,6 @@ func New(cfg Config, deps Dependencies) *App {
 		r.Use(hdlr.GetAuthMiddlewareFunc(tokenMaker, deps.Auth), handler.AppAccess(models.AppTerritory))
 		r.Get("/", handler.Schedule)
 		r.Put("/shifts", handler.SaveShifts)
-		r.Post("/people", handler.AddSchedulePerson)
 		r.Put("/people/{id}", handler.SaveSchedulePerson)
 		r.Put("/timesheets", handler.SaveTimesheetDay)
 		r.Delete("/timesheets/{id}/{day}", handler.ResetTimesheetDay)

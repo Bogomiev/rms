@@ -88,7 +88,7 @@ type Schedule struct {
 	Exports []TimesheetExport `json:"exports"`
 }
 
-// SchedulePersonInput is the schedule of a seller; the name and the store are of a new one only.
+// SchedulePersonInput is the schedule of a seller; the name and the store are not changed (the site before 1.2.17.27 sends them).
 type SchedulePersonInput struct {
 	Name      string `json:"name"`
 	StoreID   string `json:"store_id"`

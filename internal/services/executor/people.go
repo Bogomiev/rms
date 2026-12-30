@@ -106,10 +106,11 @@ func withBadge(step func(badge string) error) error {
 	return err
 }
 
-// Add makes an executor with a badge; a technician gets a user with a link and a PIN instead.
+// Add makes an executor with a badge; a technician gets a user with a link and a PIN instead. The sellers are not made here:
+// they come from 1C with the first badge scanned in a store.
 func (s *Service) Add(ctx context.Context, in models.ExecutorInput) (models.ExecutorCreated, error) {
 	var out models.ExecutorCreated
-	if !validExecutor(&in) {
+	if !validExecutor(&in) || in.Type == models.ExecutorSellerType {
 		return out, services.ErrInvalid
 	}
 	if err := s.freeName(ctx, in, 0); err != nil {
@@ -173,7 +174,8 @@ func (s *Service) one(ctx context.Context, id int64) (models.Executor, error) {
 	return list[0], nil
 }
 
-// Save changes the card. A technician stays a technician with the same user: the others have no page of a technician.
+// Save changes the card. A technician stays a technician with the same user: the others have no page of a technician. Only a
+// seller of 1C becomes a seller again.
 func (s *Service) Save(ctx context.Context, id int64, in models.ExecutorInput) error {
 	if !validExecutor(&in) {
 		return services.ErrInvalid
@@ -183,7 +185,7 @@ func (s *Service) Save(ctx context.Context, id int64, in models.ExecutorInput) e
 		return err
 	}
 	technician := was.Type == models.ExecutorTechnicianType
-	if technician != (in.Type == models.ExecutorTechnicianType) {
+	if technician != (in.Type == models.ExecutorTechnicianType) || in.Type == models.ExecutorSellerType && was.Type != models.ExecutorSellerType && !was.OneC {
 		return services.ErrInvalid
 	}
 	if err = s.freeName(ctx, in, id); err != nil {

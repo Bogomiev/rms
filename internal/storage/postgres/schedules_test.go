@@ -14,7 +14,7 @@ import (
 func TestSchedules(t *testing.T) {
 	x := newEquipmentTest(t)
 	ctx := context.Background()
-	s := schedule.New(x.s, x.executors, "UTC").WithClock(func() time.Time { return time.Date(2026, 12, 14, 10, 20, 0, 0, time.UTC) })
+	s := schedule.New(x.s, "UTC").WithClock(func() time.Time { return time.Date(2026, 12, 14, 10, 20, 0, 0, time.UTC) })
 	store, other := x.stores[0], x.stores[1]
 	month := func() models.Schedule {
 		t.Helper()
@@ -22,10 +22,9 @@ func TestSchedules(t *testing.T) {
 		x.ok(err)
 		return v
 	}
-	_, err := s.AddPerson(ctx, models.SchedulePersonInput{Name: "Анна", StoreID: store, Rule: "man"})
-	x.is(err, services.ErrInvalid)
-	id, err := s.AddPerson(ctx, models.SchedulePersonInput{Name: "Анна Смирнова", StoreID: store, Post: "Стажёр", Phone: "+7 900", Rule: "c", RuleFrom: "2026-12-10"})
+	id, err := x.s.AddExecutor(ctx, models.ExecutorInput{Type: "seller", Name: "Анна Смирнова", StoreID: store}, "7700000001", "2026-12-14")
 	x.ok(err)
+	x.ok(s.SavePerson(ctx, id, models.SchedulePersonInput{Post: "Стажёр", Phone: "+7 900", Rule: "c", RuleFrom: "2026-12-10"}))
 	v := month()
 	if len(v.Stores) != 3 || v.Stores[0].Hours == nil || len(v.People) != 1 || v.Now != "2026-12-14T10:20" {
 		t.Fatalf("the schedule %+v", v)

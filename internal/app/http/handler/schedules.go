@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/render"
 
 	"rms/internal/domain/models"
 )
@@ -14,7 +13,6 @@ import (
 type ScheduleService interface {
 	Period(ctx context.Context, from, to string) (models.Schedule, error)
 	SetShifts(ctx context.Context, list []models.WorkShift, user int64) error
-	AddPerson(context.Context, models.SchedulePersonInput) (int64, error)
 	SavePerson(context.Context, int64, models.SchedulePersonInput) error
 	SetDay(ctx context.Context, v models.TimesheetDay, user int64) error
 	ResetDay(ctx context.Context, executor int64, day string) error
@@ -46,19 +44,6 @@ func (h *Handler) SaveShifts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stopperResult(w, r, h.schedules.SetShifts(r.Context(), in.Shifts, user))
-}
-
-// AddSchedulePerson makes a seller of a store with the schedule.
-func (h *Handler) AddSchedulePerson(w http.ResponseWriter, r *http.Request) {
-	var in models.SchedulePersonInput
-	if !decodeRequest(w, r, &in) {
-		return
-	}
-	id, e := h.schedules.AddPerson(r.Context(), in)
-	if e == nil {
-		render.Status(r, http.StatusCreated)
-	}
-	supplyResponse(w, r, map[string]int64{"id": id}, e)
 }
 
 // SaveSchedulePerson changes the schedule of the seller {id}.
