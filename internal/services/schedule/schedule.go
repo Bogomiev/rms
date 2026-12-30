@@ -24,11 +24,6 @@ type Storage interface {
 	SaveTimesheetExports(ctx context.Context, in models.TimesheetExportInput, user int64, tz string) error
 }
 
-// People makes the executors: a seller added here gets a badge as in «Исполнители».
-type People interface {
-	Add(context.Context, models.ExecutorInput) (models.ExecutorCreated, error)
-}
-
 const (
 	// maxDays is the longest period: the weeks around a month.
 	maxDays    = 70
@@ -47,13 +42,12 @@ var (
 
 type Service struct {
 	storage  Storage
-	people   People
 	timezone string
 	clock    func() time.Time
 }
 
-func New(s Storage, people People, timezone string) *Service {
-	return &Service{storage: s, people: people, timezone: timezone, clock: time.Now}
+func New(s Storage, timezone string) *Service {
+	return &Service{storage: s, timezone: timezone, clock: time.Now}
 }
 
 // WithClock replaces the clock (the tests).
@@ -134,18 +128,6 @@ func (s *Service) validPerson(in *models.SchedulePersonInput) bool {
 		}
 	}
 	return utf8.RuneCountInString(in.Post) <= 100 && utf8.RuneCountInString(in.Phone) <= 40
-}
-
-// AddPerson makes a seller of a store with the schedule; the badge is printed in «Исполнители».
-func (s *Service) AddPerson(ctx context.Context, in models.SchedulePersonInput) (int64, error) {
-	if !s.validPerson(&in) || len(strings.Fields(in.Name)) < 2 {
-		return 0, services.ErrInvalid
-	}
-	made, err := s.people.Add(ctx, models.ExecutorInput{Type: models.ExecutorSellerType, Name: in.Name, StoreID: in.StoreID, Post: in.Post, Phone: in.Phone})
-	if err != nil {
-		return 0, err
-	}
-	return made.ID, services.PersonnelError(s.storage.SavePersonSchedule(ctx, made.ID, in, s.today()))
 }
 
 // SavePerson changes the post, the phone and the schedule of a seller.

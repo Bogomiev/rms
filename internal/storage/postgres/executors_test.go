@@ -65,8 +65,11 @@ func TestExecutorsMade(t *testing.T) {
 	}
 	_, err = x.executors.Add(ctx, models.ExecutorInput{Type: "warehouse", Name: "орлов  петр"})
 	x.is(err, services.ErrConflict)
-	_, err = x.executors.Add(ctx, models.ExecutorInput{Type: "seller", Name: "Без магазина"})
+	// The sellers come from 1C only.
+	seller := models.ExecutorInput{Type: "seller", Name: "Орлов Пётр", StoreID: x.stores[0]}
+	_, err = x.executors.Add(ctx, seller)
 	x.is(err, services.ErrInvalid)
+	x.is(x.executors.Save(ctx, picker.ID, seller), services.ErrInvalid)
 	x.ok(x.executors.Printed(ctx, []int64{picker.ID}))
 	if x.person(picker.ID).PrintedAt == "" {
 		t.Fatal("printed")
@@ -159,19 +162,25 @@ func TestExecutorSellers(t *testing.T) {
 		t.Fatalf("the new badge %+v", v)
 	}
 
-	// Made here: «rms-<id>» till 1C answers with the same name, the days before stay with the same person.
-	made, err := x.executors.Add(ctx, models.ExecutorInput{Type: "seller", Name: "Пётр Алёхин", StoreID: x.stores[0], TabNo: "15"})
+	// A seller of 1C turned into another type by mistake is turned back.
+	card := models.ExecutorInput{Type: "courier", Name: "Анна Смирнова", StoreID: x.stores[0]}
+	x.ok(x.executors.Save(ctx, anna.ID, card))
+	card.Type = "seller"
+	x.ok(x.executors.Save(ctx, anna.ID, card))
+
+	// Made here before (no more): «rms-<id>» till 1C answers with the same name, the days before stay with the same person.
+	made, err := x.s.AddExecutor(ctx, models.ExecutorInput{Type: "seller", Name: "Пётр Алёхин", StoreID: x.stores[0], TabNo: "15"}, "7700000015", "2026-01-01")
 	x.ok(err)
-	v := check(x.person(made.ID).Badge, nil)
+	v := check(x.person(made).Badge, nil)
 	if v.Seller == nil || v.Seller.UserID != "" {
 		t.Fatalf("made here %+v", v)
 	}
 	x.ok(in(v.Seller.ID, "Пётр Алёхин"))
 	x.ok(in("c-2", "петр  алехин"))
-	if p := x.person(made.ID); !p.OneC || len(p.Places) != 1 {
+	if p := x.person(made); !p.OneC || len(p.Places) != 1 {
 		t.Fatalf("linked with 1C %+v", p)
 	}
-	_, err = x.executors.Add(ctx, models.ExecutorInput{Type: "seller", Name: "Другой", StoreID: x.stores[0], TabNo: "15"})
+	_, err = x.executors.Add(ctx, models.ExecutorInput{Type: "courier", Name: "Другой", StoreID: x.stores[0], TabNo: "15"})
 	x.is(err, services.ErrConflict)
 
 	// A blocked one does not come in; neither does a deleted one of RMS.
