@@ -262,7 +262,7 @@ func TestSupplyRequestWay(t *testing.T) {
 		t.Fatalf("queue: %+v", q.Requests)
 	}
 	var picker int64
-	x.ok(x.s.db.QueryRow(`INSERT INTO users(name,user_token,password,badge,position) VALUES('Орлов Пётр','picker','x','4600',(SELECT id FROM positions WHERE name='supplies-picker')) RETURNING id`).Scan(&picker))
+	x.ok(x.s.db.QueryRow(`INSERT INTO executors(type,name,badge) VALUES('picker','Орлов Пётр','4600') RETURNING id`).Scan(&picker))
 	found, err := x.service.PickerByBadge(ctx, " 4600 ")
 	x.ok(err)
 	if found.ID != picker {
@@ -278,7 +278,7 @@ func TestSupplyRequestWay(t *testing.T) {
 	if h := r.History[len(r.History)-1]; h.Author != "Орлов Пётр" {
 		t.Fatalf("undone by: %+v", h)
 	}
-	_, err = x.service.Ship(ctx, id, models.SupplyPicker{Picker: x.user}, x.user)
+	_, err = x.service.Ship(ctx, id, models.SupplyPicker{Picker: picker + 1}, x.user)
 	x.is(err, services.ErrNotFound)
 	r, err = x.service.Ship(ctx, id, models.SupplyPicker{Picker: picker}, x.user)
 	x.ok(err)
@@ -290,7 +290,7 @@ func TestSupplyRequestWay(t *testing.T) {
 	if len(done) != 1 || done[0].ID != picker || done[0].Requests != 1 || done[0].Badge != "4600" {
 		t.Fatalf("the results: %+v", done)
 	}
-	x.ok(ignore(x.s.db.Exec("UPDATE users SET name='Белов' WHERE id=$1", picker)))
+	x.ok(ignore(x.s.db.Exec("UPDATE executors SET name='Белов' WHERE id=$1", picker)))
 	if done, err = x.s.ExecutorPickers(ctx, "2026-12-01", "2026-12-31"); err != nil || len(done) != 2 || done[0].ID != 0 || done[0].Name != "Орлов Пётр" || done[1].Requests != 0 {
 		t.Fatalf("a name no picker has: %+v %v", done, err)
 	}

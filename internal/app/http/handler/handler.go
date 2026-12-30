@@ -42,6 +42,8 @@ type Handler struct {
 	equipmentModels   EquipmentModelService
 	storeEquipment    StoreEquipmentService
 	temperatures      TemperatureService
+	schedules         ScheduleService
+	photoReports      PhotoReportService
 	equipmentRequests EquipmentRequestService
 	executors         ExecutorService
 	markdowns         MarkdownService

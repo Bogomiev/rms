@@ -52,12 +52,20 @@ func validMode(m models.TemperatureMode) bool {
 	}
 	return (m.AlarmLo == nil || validTemp(*m.AlarmLo) && *m.AlarmLo < m.Lo) && (m.AlarmHi == nil || validTemp(*m.AlarmHi) && *m.AlarmHi > m.Hi)
 }
+// validShooting: the way to hold the phone and the distance, both ends or none, to a tenth of a metre.
+func validShooting(in *models.EquipmentTypeInput) bool {
+	one := func(v *float64) bool {
+		return *v >= 0.1 && *v <= 50 && math.Abs(*v*10-math.Round(*v*10)) < 1e-6
+	}
+	return (in.Orient == "" || in.Orient == "v" || in.Orient == "h") && (in.DistFrom == nil) == (in.DistTo == nil) &&
+		(in.DistFrom == nil || one(in.DistFrom) && one(in.DistTo) && *in.DistFrom <= *in.DistTo)
+}
 func valid(in *models.EquipmentTypeInput) bool {
 	in.Name = strings.TrimSpace(in.Name)
 	in.Code = strings.TrimSpace(in.Code)
 	in.Hint = strings.TrimSpace(in.Hint)
 	if in.Name == "" || utf8.RuneCountInString(in.Name) > maxNameLength || utf8.RuneCountInString(in.Code) > maxCodeLength ||
-		utf8.RuneCountInString(in.Hint) > maxHintLength || !classes[in.Class] || !colors[in.Color] || in.Frames < 1 || in.Frames > maxFrames {
+		utf8.RuneCountInString(in.Hint) > maxHintLength || !classes[in.Class] || !colors[in.Color] || !validShooting(in) || in.Frames < 1 || in.Frames > maxFrames {
 		return false
 	}
 	// No kind (a page of an older version) is trade equipment, as every type was before the kinds.

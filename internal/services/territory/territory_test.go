@@ -14,6 +14,11 @@ type stub struct {
 	events    []models.SellerEvent
 	activity  []models.SellerEvent
 	favorites []string
+	blocked   bool
+}
+
+func (s *stub) EnsureSeller(context.Context, models.OneCSeller, string, string) (bool, error) {
+	return s.blocked, nil
 }
 
 func (s *stub) AddSellerActivity(_ context.Context, in models.SellerEvent, _ string) error {
@@ -52,6 +57,20 @@ func TestSellerEvents(t *testing.T) {
 	if err := s.SellerEvent(ctx, models.SellerEvent{StoreID: store, SellerID: "1", Kind: "out"}, 0); !errors.Is(err, services.ErrInvalid) {
 		t.Fatal("no user")
 	}
+	// A blocked seller does not come in and does not act, but goes out.
+	st.blocked = true
+	blocked := models.SellerEvent{StoreID: store, SellerID: "42", Kind: "in"}
+	if err := s.SellerEvent(ctx, blocked, 7); !errors.Is(err, services.ErrForbidden) {
+		t.Fatalf("blocked in: %v", err)
+	}
+	if err := s.SellerActivity(ctx, blocked); !errors.Is(err, services.ErrForbidden) {
+		t.Fatalf("blocked activity: %v", err)
+	}
+	blocked.Kind = "out"
+	if err := s.SellerEvent(ctx, blocked, 7); err != nil {
+		t.Fatalf("blocked out: %v", err)
+	}
+	st.blocked = false
 	// The time of a seller chosen before: up to 17 hours back, not in the future.
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return now }

@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/render"
 	"rms/internal/domain/models"
 	"rms/internal/services/markdown"
+	"rms/internal/services/photoreport"
 )
 
 // MarkdownService manages markdowns for any signed-in user of the store; positions are approved automatically.
@@ -28,7 +29,7 @@ type MarkdownService interface {
 func (h *Handler) ConfigureMarkdowns(s MarkdownService) { h.markdowns = s }
 
 func markdownError(w http.ResponseWriter, r *http.Request, err error) {
-	if errors.Is(err, markdown.ErrPhotosUnavailable) {
+	if errors.Is(err, markdown.ErrPhotosUnavailable) || errors.Is(err, photoreport.ErrPhotosUnavailable) {
 		http.Error(w, "photo storage is not configured", http.StatusServiceUnavailable)
 		return
 	}
@@ -163,6 +164,10 @@ func (h *Handler) MarkdownPhotoContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer body.Close()
+	sendPhoto(w, kind, body)
+}
+
+func sendPhoto(w http.ResponseWriter, kind string, body io.Reader) {
 	w.Header().Set("Content-Type", kind)
 	w.Header().Set("Cache-Control", "private, max-age=86400")
 	w.Header().Set("X-Content-Type-Options", "nosniff")

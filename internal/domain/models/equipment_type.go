@@ -29,6 +29,10 @@ type EquipmentType struct {
 	Frames int              `json:"frames"`
 	Hint   string           `json:"hint"`
 	IconGroupID *int64      `json:"icon_group_id"`
+	// How to shoot it for «Фотоотчёты»: Orient — v, h or empty (any), the distance in metres (nil — any).
+	Orient   string   `json:"orient"`
+	DistFrom *float64 `json:"dist_from"`
+	DistTo   *float64 `json:"dist_to"`
 }
 
 // EquipmentTypeInput is a type to save. GroupIDs are the storage groups the type is allowed for (nil — keep them);
@@ -44,6 +48,9 @@ type EquipmentTypeInput struct {
 	Frames   int              `json:"frames"`
 	Hint     string           `json:"hint"`
 	IconGroupID *int64        `json:"icon_group_id"`
+	Orient      string        `json:"orient"`
+	DistFrom    *float64      `json:"dist_from"`
+	DistTo      *float64      `json:"dist_to"`
 }
 
 // EquipmentModel is a model of store equipment. It belongs to a type and by default takes its temperature mode;

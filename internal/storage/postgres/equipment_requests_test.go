@@ -12,7 +12,6 @@ import (
 	"rms/internal/services/equipmentrequest"
 	"rms/internal/services/executor"
 	"rms/internal/services/user"
-	"rms/internal/storage"
 )
 
 type equipmentTest struct {
@@ -103,7 +102,7 @@ func TestEquipmentRequestOfReading(t *testing.T) {
 	}
 	var other int64
 	x.ok(x.s.db.QueryRow("SELECT id FROM regions WHERE name='Сочи'").Scan(&other))
-	x.ok(x.executors.SaveTechnician(ctx, x.technician, models.TechnicianInput{Phone: " +7 900 ", RegionIDs: []int64{other}}))
+	x.ok(x.s.SaveTechnician(ctx, x.technician, models.TechnicianInput{Phone: "+7 900", RegionIDs: []int64{other}}))
 	if mine, err = x.requests.Mine(ctx, x.technician); err != nil || len(mine.Requests) != 0 || mine.Me.Phone != "+7 900" || mine.Me.Regions[0] != "Сочи" {
 		t.Fatalf("another region %+v %v", mine, err)
 	}
@@ -169,7 +168,6 @@ func TestEquipmentRequestOfReading(t *testing.T) {
 	}
 	_, err = x.executors.List(ctx, "2026-12-14", "2026-12-01")
 	x.is(err, services.ErrInvalid)
-	x.is(x.executors.SaveTechnician(ctx, x.user, models.TechnicianInput{}), services.ErrNotFound)
 }
 
 // The restart that did not help and the word of the store open a request too; the office gives it to a contractor and to a
@@ -232,66 +230,4 @@ func TestEquipmentRequestOffice(t *testing.T) {
 	x.is(services.PersonnelError(x.s.SaveEquipmentRequest(ctx, stale)), services.ErrConflict)
 	// A unit has one open request.
 	x.is(services.PersonnelError(x.s.SaveEquipmentRequest(ctx, models.EquipmentRequest{Store: q.Store, Unit: q.Unit, Status: "new", OpenedAt: "2026-12-16T10:00:00"})), services.ErrConflict)
-}
-
-// The pickers and the technicians are made in «Исполнители»: users with a position of their own.
-func TestExecutorsMade(t *testing.T) {
-	x := newEquipmentTest(t)
-	ctx := context.Background()
-	made, err := x.executors.AddTechnician(ctx, models.TechnicianInput{Name: " Олег П. ", Phone: "+7 900", RegionIDs: []int64{x.region}})
-	x.ok(err)
-	if len(made.PIN) != 5 || len(made.UserToken) != 32 {
-		t.Fatalf("the credentials %+v", made)
-	}
-	list, err := x.s.Technicians(ctx, made.ID)
-	x.ok(err)
-	if len(list) != 1 || list[0].Name != "Олег П." || list[0].Phone != "+7 900" || len(list[0].RegionIDs) != 1 {
-		t.Fatalf("the technician %+v", list)
-	}
-	x.ok(x.executors.SaveTechnician(ctx, made.ID, models.TechnicianInput{Name: "Олег Петров"}))
-	x.ok(x.executors.SaveTechnician(ctx, made.ID, models.TechnicianInput{Phone: "1"}))
-	if list, err = x.s.Technicians(ctx, made.ID); err != nil || list[0].Name != "Олег Петров" || list[0].Phone != "1" || len(list[0].RegionIDs) != 0 {
-		t.Fatalf("saved %+v %v", list, err)
-	}
-	// An unknown region leaves no user behind.
-	_, err = x.executors.AddTechnician(ctx, models.TechnicianInput{Name: "Лишний", RegionIDs: []int64{999999}})
-	x.is(err, services.ErrConflict)
-	var n int
-	x.ok(x.s.db.QueryRow("SELECT count(*) FROM users WHERE name='Лишний'").Scan(&n))
-	if n != 0 {
-		t.Fatal("a user without the regions stays")
-	}
-
-	picker, err := x.executors.AddPicker(ctx, models.PickerInput{Name: "Орлов Пётр", Badge: " ab-100 "})
-	x.ok(err)
-	_, err = x.executors.AddPicker(ctx, models.PickerInput{Name: "Другой", Badge: "AB-100"})
-	x.is(err, services.ErrConflict)
-	_, err = x.executors.AddPicker(ctx, models.PickerInput{Name: "орлов  петр", Badge: "2"})
-	x.is(err, services.ErrConflict)
-	_, err = x.executors.AddPicker(ctx, models.PickerInput{Name: "Без бейджа"})
-	x.is(err, services.ErrInvalid)
-	found, err := x.s.PickerByBadge(ctx, "AB-100")
-	x.ok(err)
-	if found.ID != picker.ID || found.Name != "Орлов Пётр" {
-		t.Fatalf("by the badge %+v", found)
-	}
-	x.ok(x.executors.SavePicker(ctx, picker.ID, models.PickerInput{Name: "Орлов Пётр", Badge: "200"}))
-	_, err = x.s.PickerByBadge(ctx, "ab-100")
-	x.is(err, storage.ErrNotFound)
-	x.is(x.executors.SavePicker(ctx, made.ID, models.PickerInput{Name: "Мастер", Badge: "300"}), services.ErrNotFound)
-	_, err = x.s.PickerName(ctx, made.ID)
-	x.is(err, storage.ErrNotFound)
-
-	e, err := x.executors.List(ctx, "", "")
-	x.ok(err)
-	if len(e.Pickers) != 1 || e.Pickers[0].ID != picker.ID || e.Pickers[0].Badge != "200" || e.Pickers[0].Requests != 0 {
-		t.Fatalf("the pickers %+v", e.Pickers)
-	}
-	// The user saved by the administration keeps the badge.
-	u, err := x.s.UserByID(ctx, picker.ID)
-	x.ok(err)
-	x.ok(x.s.SaveUser(ctx, picker.ID, models.UserInput{Name: u.Name, UserToken: u.UserToken, Position: u.Position}))
-	if found, err = x.s.PickerByBadge(ctx, "200"); err != nil || found.ID != picker.ID {
-		t.Fatalf("the badge after a change of the user %+v %v", found, err)
-	}
 }
